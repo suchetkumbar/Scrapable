@@ -99,9 +99,8 @@ def build_response(
     robots: RobotsCheckResult,
 ) -> ScrapeResponse:
     item_limit = min(request.max_items * max(len(page_snapshots), 1), 400)
+    # The first page's own title; the page count is reported separately in `pagination`.
     title = page_snapshots[0].title
-    if len(page_snapshots) > 1:
-        title = f"{title} (+{len(page_snapshots) - 1} pages)"
 
     description = page_snapshots[0].description
     headings = _aggregate_text_lists(
@@ -456,7 +455,7 @@ def _resolve_description(raw_result: dict[str, Any]) -> str:
     if paragraphs:
         return paragraphs[0]
 
-    return "No description was found on the page."
+    return ""
 
 
 def _normalize_images(items: list[dict[str, Any]], limit: int) -> list[ScrapedImage]:

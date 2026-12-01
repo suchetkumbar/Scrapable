@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Results */
+        get: operations["list_results_api_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/results/{result_id}": {
         parameters: {
             query?: never;
@@ -15,7 +32,8 @@ export interface paths {
         get: operations["get_result_api_results__result_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Result */
+        delete: operations["delete_result_api_results__result_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -28,7 +46,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Active Jobs
+         * @description Queued and running jobs, newest first.
+         */
+        get: operations["list_active_jobs_api_scrape_jobs_get"];
         put?: never;
         /** Create Scrape Job */
         post: operations["create_scrape_job_api_scrape_jobs_post"];
@@ -110,6 +132,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveJobsResponse */
+        ActiveJobsResponse: {
+            /** Items */
+            items: components["schemas"]["ScrapeJobStatusResponse"][];
+        };
         /** BrowserStatus */
         BrowserStatus: {
             /** Browser */
@@ -125,6 +152,15 @@ export interface components {
             queuedJobs: number;
             /** Runningjobs */
             runningJobs: number;
+        };
+        /** CategoryCount */
+        CategoryCount: {
+            /** Count */
+            count: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
         };
         /** ClassificationAlternative */
         ClassificationAlternative: {
@@ -251,6 +287,51 @@ export interface components {
             supportsInfiniteScroll: boolean;
             /** Visitedurls */
             visitedUrls: string[];
+        };
+        /** ResultListResponse */
+        ResultListResponse: {
+            /**
+             * Categories
+             * @description Counts per category for the current search, ignoring the category filter.
+             */
+            categories: components["schemas"]["CategoryCount"][];
+            /** Items */
+            items: components["schemas"]["ResultSummary"][];
+            /** Nextcursor */
+            nextCursor: string | null;
+            /**
+             * Total
+             * @description Results matching the search and category filters.
+             */
+            total: number;
+        };
+        /** ResultSummary */
+        ResultSummary: {
+            /** Categorykey */
+            categoryKey: string;
+            /** Categorylabel */
+            categoryLabel: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Description */
+            description: string;
+            /** Finalurl */
+            finalUrl: string;
+            /** Id */
+            id: string;
+            /** Jobid */
+            jobId: string;
+            /** Pagesscraped */
+            pagesScraped: number;
+            /** Statuscode */
+            statusCode: number | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
         };
         /** RobotsReport */
         RobotsReport: {
@@ -441,6 +522,41 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_results_api_results_get: {
+        parameters: {
+            query?: {
+                /** @description Search titles and URLs */
+                q?: string | null;
+                category?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_result_api_results__result_id__get: {
         parameters: {
             query?: never;
@@ -468,6 +584,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_result_api_results__result_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_active_jobs_api_scrape_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveJobsResponse"];
                 };
             };
         };

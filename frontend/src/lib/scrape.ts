@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
-import type { PaginationMode, ScrapeJobStatus, StoredResult } from "@/lib/api/types";
+import type { ActiveJobs, PaginationMode, ResultList, ScrapeJobStatus, StoredResult } from "@/lib/api/types";
 
 export type {
   ClassificationResult,
@@ -15,6 +15,9 @@ export interface StartScrapeJobInput {
   paginationMode: PaginationMode;
   pageLimit: number;
   enableInfiniteScroll: boolean;
+  timeoutMs?: number;
+  renderDelayMs?: number;
+  maxItems?: number;
 }
 
 const jobPath = (jobId: string) => `/scrape/jobs/${encodeURIComponent(jobId)}`;
@@ -40,3 +43,28 @@ export function getStoredResult(resultId: string): Promise<StoredResult> {
 }
 
 export const jobEventsPath = (jobId: string) => `${jobPath(jobId)}/events`;
+
+export interface ListResultsParams {
+  q?: string;
+  category?: string;
+  cursor?: string | null;
+  limit?: number;
+}
+
+export function listResults(params: ListResultsParams = {}): Promise<ResultList> {
+  const search = new URLSearchParams();
+  if (params.q) search.set("q", params.q);
+  if (params.category) search.set("category", params.category);
+  if (params.cursor) search.set("cursor", params.cursor);
+  if (params.limit) search.set("limit", String(params.limit));
+  const query = search.toString();
+  return apiRequest<ResultList>(`/results${query ? `?${query}` : ""}`);
+}
+
+export async function deleteResult(resultId: string): Promise<void> {
+  await apiRequest<void>(`/results/${encodeURIComponent(resultId)}`, { method: "DELETE" });
+}
+
+export function listActiveJobs(): Promise<ActiveJobs> {
+  return apiRequest<ActiveJobs>("/scrape/jobs");
+}

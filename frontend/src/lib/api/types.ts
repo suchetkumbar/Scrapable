@@ -8,6 +8,9 @@ export type ScrapeResult = Schemas["ScrapeResponse"];
 export type ScrapeJobStatus = Schemas["ScrapeJobStatusResponse"];
 export type StoredResult = Schemas["StoredResultResponse"];
 export type BackendHealth = Schemas["HealthResponse"];
+export type ResultSummary = Schemas["ResultSummary"];
+export type ResultList = Schemas["ResultListResponse"];
+export type ActiveJobs = Schemas["ActiveJobsResponse"];
 
 export type ScrapedLink = Schemas["ScrapedLink"];
 export type ScrapedImage = Schemas["ScrapedImage"];

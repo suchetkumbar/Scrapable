@@ -1,65 +1,105 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import App from "@/App";
-import { healthPayload, jobPayload, json, mockApi, scrapeResultPayload } from "./fixtures";
-
-function startScrape(url = "example.com") {
-  fireEvent.change(screen.getByLabelText(/url to scrape/i), { target: { value: url } });
-  fireEvent.click(screen.getByRole("button", { name: /start scrape/i }));
-}
+import { baseRoutes, jobPayload, json, mockApi, storedResultPayload } from "./fixtures";
+import { renderApp } from "./render";
 
 describe("scrape flow", () => {
-  it("submits a job, polls it and renders the result", async () => {
+  it("submits a scrape, follows the job and lands on the result", async () => {
     const api = mockApi({
-      "GET /system/health": () => json(healthPayload),
+      ...baseRoutes,
       "POST /scrape/jobs": ({ body }) => {
-        expect(body).toMatchObject({ url: "https://example.com/", paginationMode: "current" });
+        expect(body).toMatchObject({
+          url: "https://example.com/",
+          paginationMode: "current",
+          enableInfiniteScroll: true,
+          timeoutMs: 30000,
+        });
         return json(jobPayload("queued"), 202);
       },
-      "GET /scrape/jobs/job-123": () => json(jobPayload("completed", { result: scrapeResultPayload })),
+      "GET /scrape/jobs/job-123": () => json(jobPayload("completed")),
+      "GET /results/result-1": () => json(storedResultPayload),
     });
 
-    render(<App />);
-    startScrape();
+    const { user } = renderApp("/");
+    await user.type(screen.getByLabelText("Page address"), "example.com");
+    await user.click(screen.getByRole("button", { name: "Scrape" }));
 
-    expect(await screen.findByRole("heading", { name: "Example Domain" })).toBeInTheDocument();
-    expect(screen.getByText("General website", { selector: "h3" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Example Domain" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/r/result-1");
     expect(api.calls).toContain("POST /scrape/jobs");
   });
 
-  it("cancels a running job from the progress card", async () => {
-    let cancelled = false;
-    const api = mockApi({
-      "GET /system/health": () => json(healthPayload),
-      "POST /scrape/jobs": () => json(jobPayload("queued"), 202),
-      "GET /scrape/jobs/job-123": () => json(jobPayload(cancelled ? "cancelled" : "running")),
-      "POST /scrape/jobs/job-123/cancel": () => {
-        cancelled = true;
-        return json(jobPayload("cancelled"));
-      },
-    });
+  it("remembers pagination options between visits", async () => {
+    mockApi(baseRoutes);
+    const first = renderApp("/");
+    await first.user.click(screen.getByRole("radio", { name: "Follow pages" }));
+    expect(screen.getByLabelText(/Up to/)).toHaveValue(3);
+    first.unmount();
 
-    render(<App />);
-    startScrape();
-
-    fireEvent.click(await screen.findByRole("button", { name: /cancel/i }));
-
-    expect(await screen.findByText("Scrape cancelled", undefined, { timeout: 3000 })).toBeInTheDocument();
-    expect(api.calls).toContain("POST /scrape/jobs/job-123/cancel");
-    expect(screen.queryByText(/scrape failed/i)).not.toBeInTheDocument();
+    renderApp("/");
+    expect(screen.getByRole("radio", { name: "Follow pages" })).toHaveAttribute("data-state", "on");
   });
 
-  it("shows server errors to the user", async () => {
+  it("rejects an invalid address without calling the API", async () => {
+    const api = mockApi(baseRoutes);
+    const { user } = renderApp("/");
+    await user.type(screen.getByLabelText("Page address"), "not a url");
+    await user.click(screen.getByRole("button", { name: "Scrape" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a full web address");
+    expect(api.calls).not.toContain("POST /scrape/jobs");
+  });
+
+  it("shows server errors under the address field", async () => {
     mockApi({
-      "GET /system/health": () => json(healthPayload),
+      ...baseRoutes,
       "POST /scrape/jobs": () =>
         json({ detail: "This address points to a private or internal network and cannot be scraped." }, 400),
     });
+    const { user } = renderApp("/");
+    await user.type(screen.getByLabelText("Page address"), "intranet.example");
+    await user.click(screen.getByRole("button", { name: "Scrape" }));
 
-    render(<App />);
-    startScrape("intranet.example");
+    expect(await screen.findByRole("alert")).toHaveTextContent("private or internal network");
+  });
 
-    expect(await screen.findAllByText(/private or internal network/i)).not.toHaveLength(0);
+  it("cancels a running job from its page", async () => {
+    let cancelled = false;
+    const api = mockApi({
+      ...baseRoutes,
+      "GET /scrape/jobs/job-123": () => json(jobPayload(cancelled ? "cancelled" : "running")),
+      "POST /scrape/jobs/job-123/cancel": () => {
+        cancelled = true;
+        return json(jobPayload("running", { stage: "Cancelling scrape..." }));
+      },
+    });
+
+    const { user } = renderApp("/jobs/job-123");
+    await user.click(await screen.findByRole("button", { name: "Cancel scrape" }));
+
+    expect(
+      await screen.findByText("You cancelled this scrape before it finished.", undefined, { timeout: 3000 })
+    ).toBeInTheDocument();
+    expect(api.calls).toContain("POST /scrape/jobs/job-123/cancel");
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute(
+      "href",
+      "/?url=https%3A%2F%2Fexample.com%2F"
+    );
+  });
+
+  it("explains failed scrapes", async () => {
+    mockApi({
+      ...baseRoutes,
+      "GET /scrape/jobs/job-123": () => json(jobPayload("failed", { error: "Target page responded with status 404." })),
+    });
+    renderApp("/jobs/job-123");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Target page responded with status 404.");
+  });
+
+  it("reports unknown jobs", async () => {
+    mockApi({ ...baseRoutes, "GET /scrape/jobs/nope": () => json({ detail: "Scrape job was not found." }, 404) });
+    renderApp("/jobs/nope");
+    expect(await screen.findByRole("heading", { name: "This scrape doesn't exist" })).toBeInTheDocument();
   });
 });

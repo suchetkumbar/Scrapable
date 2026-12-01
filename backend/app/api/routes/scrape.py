@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from backend.app.api.deps import ClientIdDep, ServicesDep, SessionDep
 from backend.app.repositories import jobs as job_repo
-from backend.app.schemas.scrape import ScrapeJobStatusResponse, ScrapeRequest
+from backend.app.schemas.scrape import ActiveJobsResponse, ScrapeJobStatusResponse, ScrapeRequest
 from backend.app.services.scraper import requested_page_target
 from backend.app.services.url_safety import UnsafeUrlError
 
@@ -68,6 +68,13 @@ async def create_scrape_job(
 
     response.headers["Location"] = f"{settings.api_prefix}/scrape/jobs/{job.id}"
     return job_repo.to_status(job)
+
+
+@router.get("/jobs", response_model=ActiveJobsResponse)
+async def list_active_jobs(session: SessionDep) -> ActiveJobsResponse:
+    """Queued and running jobs, newest first."""
+    jobs = await job_repo.list_active(session)
+    return ActiveJobsResponse(items=[job_repo.to_status(job) for job in jobs])
 
 
 @router.get("/jobs/{job_id}", response_model=ScrapeJobStatusResponse)

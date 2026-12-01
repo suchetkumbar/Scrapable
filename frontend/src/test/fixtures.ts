@@ -72,7 +72,12 @@ export function jobPayload(state: string, extra: Record<string, unknown> = {}) {
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-type Handler = (request: { method: string; path: string; body: unknown }) => Response | Promise<Response>;
+type Handler = (request: {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  body: unknown;
+}) => Response | Promise<Response>;
 
 /** Routes mocked fetch calls by "METHOD /path" and records every request. */
 export function mockApi(routes: Record<string, Handler>) {
@@ -82,10 +87,63 @@ export function mockApi(routes: Record<string, Handler>) {
     const method = (init?.method ?? "GET").toUpperCase();
     const path = url.pathname.replace(/^\/api/, "");
     const key = `${method} ${path}`;
-    calls.push(key);
+    calls.push(url.search ? `${key}${url.search}` : key);
     const handler = routes[key];
     if (!handler) return json({ detail: `Unmocked ${key}` }, 404);
-    return handler({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return handler({
+      method,
+      path,
+      query: url.searchParams,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    });
   });
   return { calls, spy };
 }
+
+export const storedResultPayload = {
+  id: "result-1",
+  jobId: "job-123",
+  createdAt: "2026-12-01T00:00:00Z",
+  result: {
+    ...scrapeResultPayload,
+    links: [
+      { href: "https://example.com/about", text: "About us" },
+      { href: "https://www.iana.org/domains/example", text: "More information" },
+    ],
+    tables: [{ caption: "Prices", rows: [["Item", "Price"], ["Tea", "-3.50"]] }],
+  },
+};
+
+export function summaryPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "result-1",
+    jobId: "job-123",
+    url: "https://example.com/",
+    finalUrl: "https://example.com/",
+    title: "Example Domain",
+    description: "",
+    categoryKey: "general",
+    categoryLabel: "General website",
+    statusCode: 200,
+    pagesScraped: 1,
+    createdAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+export function resultListPayload(items: unknown[] = [summaryPayload()], extra: Record<string, unknown> = {}) {
+  return {
+    items,
+    nextCursor: null,
+    total: items.length,
+    categories: [{ key: "general", label: "General website", count: items.length }],
+    ...extra,
+  };
+}
+
+/** Routes every page needs: health, the recent list and the in-progress list. */
+export const baseRoutes = {
+  "GET /system/health": () => json(healthPayload),
+  "GET /results": () => json(resultListPayload([])),
+  "GET /scrape/jobs": () => json({ items: [] }),
+};

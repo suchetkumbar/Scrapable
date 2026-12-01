@@ -7,6 +7,7 @@ export function useBackendHealth() {
     queryKey: ["backend-health"],
     queryFn: getBackendHealth,
     retry: 1,
-    staleTime: 30000,
+    staleTime: 15000,
+    refetchInterval: 30000,
   });
 }

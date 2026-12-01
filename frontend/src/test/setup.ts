@@ -5,6 +5,8 @@ import { afterEach, vi } from "vitest";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
 });
 
 Object.defineProperty(window, "matchMedia", {
@@ -23,3 +25,13 @@ Object.defineProperty(window, "matchMedia", {
 
 // jsdom does not implement scrolling; animations call it.
 window.scrollTo = () => {};
+
+// Radix primitives rely on browser APIs jsdom lacks.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+Element.prototype.scrollIntoView ??= () => {};
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.releasePointerCapture ??= () => {};

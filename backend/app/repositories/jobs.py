@@ -64,6 +64,20 @@ async def get_job(session: AsyncSession, job_id: str) -> ScrapeJob | None:
     )
 
 
+async def list_active(session: AsyncSession, *, limit: int = 20) -> list[ScrapeJob]:
+    return list(
+        (
+            await session.scalars(
+                select(ScrapeJob)
+                .where(ScrapeJob.state.in_(ACTIVE_STATES))
+                .order_by(ScrapeJob.created_at.desc())
+                .limit(limit)
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+    )
+
+
 async def get_result(session: AsyncSession, result_id: str) -> ScrapeResult | None:
     return await session.get(ScrapeResult, result_id)
 

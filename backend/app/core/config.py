@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Scrapable API"
-    app_version: str = "0.3.0"
+    app_version: str = "0.4.0"
     api_prefix: str = "/api"
     log_level: str = Field(default="INFO", alias="SCRAPABLE_LOG_LEVEL")
     backend_host: str = Field(default="127.0.0.1", alias="SCRAPABLE_BACKEND_HOST")

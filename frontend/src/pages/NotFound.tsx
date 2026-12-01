@@ -1,15 +1,24 @@
 import { Link } from "react-router-dom";
 
-const NotFound = () => (
-  <main className="flex min-h-screen items-center justify-center bg-background">
-    <div className="text-center">
-      <h1 className="mb-4 text-4xl font-bold">404</h1>
-      <p className="mb-4 text-xl text-muted-foreground">This page doesn't exist.</p>
-      <Link to="/" className="text-primary underline hover:text-primary/90">
-        Back to Scrapable
-      </Link>
-    </div>
-  </main>
-);
+import { buttonClasses } from "@/components/ui/button-classes";
 
-export default NotFound;
+export default function NotFound() {
+  return <EmptyPage title="This page doesn't exist" body="The address may be mistyped, or the link may be out of date." />;
+}
+
+export function EmptyPage({ title, body }: { title: string; body: string }) {
+  return (
+    <section className="py-20">
+      <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+      <p className="mt-3 max-w-prose text-muted-foreground">{body}</p>
+      <div className="mt-6 flex gap-2">
+        <Link to="/" className={buttonClasses("primary")}>
+          Scrape a page
+        </Link>
+        <Link to="/history" className={buttonClasses("secondary")}>
+          Open history
+        </Link>
+      </div>
+    </section>
+  );
+}

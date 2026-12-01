@@ -55,4 +55,5 @@ def test_snapshot_tolerates_garbage() -> None:
         robots=ROBOTS,
     )
     assert snapshot.title == "https://site.test/"
+    assert snapshot.description == ""
     assert snapshot.links == []

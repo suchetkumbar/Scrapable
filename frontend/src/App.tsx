@@ -1,28 +1,46 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { ThemeProvider } from "next-themes";
+import { lazy, Suspense, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 
+import { AppShell } from "@/components/layout/AppShell";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import Index from "./pages/Index.tsx";
-import NotFound from "./pages/NotFound.tsx";
+import HomePage from "@/pages/HomePage";
+import NotFound from "@/pages/NotFound";
+
+// The home page loads eagerly; other routes are split into their own chunks.
+const HistoryPage = lazy(() => import("@/pages/HistoryPage"));
+const JobPage = lazy(() => import("@/pages/JobPage"));
+const ResultPage = lazy(() => import("@/pages/ResultPage"));
 
 const App = () => {
   // One client per mounted app keeps caches isolated (notably between tests).
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } })
+  );
 
   return (
-  <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <Toaster />
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Index />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
-    </TooltipProvider>
-  </QueryClientProvider>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider delayDuration={200}>
+          <Toaster position="bottom-right" />
+          <BrowserRouter>
+            <Suspense fallback={null}>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route index element={<HomePage />} />
+                <Route path="history" element={<HistoryPage />} />
+                <Route path="jobs/:jobId" element={<JobPage />} />
+                <Route path="r/:resultId" element={<ResultPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 };
 

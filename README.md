@@ -3,7 +3,7 @@
 Scrapable renders any public web page in a real headless browser, classifies what kind of site it is,
 follows pagination and infinite scroll, and turns the result into structured data.
 
-- `frontend/` - React + Vite + Tailwind single-page app
+- `frontend/` - React + Vite + Tailwind app: scrape, follow live progress, browse and export results, history
 - `backend/` - FastAPI API, a Playwright scrape worker, SQLAlchemy models and Alembic migrations
 - `shared/` - the OpenAPI contract the frontend's TypeScript types are generated from
 - `scripts/` - cross-platform Node helpers used by the npm scripts
@@ -33,6 +33,17 @@ follows pagination and infinite scroll, and turns the result into structured dat
   second. The frontend falls back to polling if the stream fails.
 - **Typed end to end.** The API speaks camelCase JSON. `npm run api:types` exports the OpenAPI schema
   and generates the frontend's TypeScript types, and `npm run check` fails if they drift.
+
+## Using the app
+
+| Page | What it's for |
+| --- | --- |
+| `/` | Paste an address, choose how many pages to follow, and scrape. Your options are remembered. Below the form are scrapes still in progress and your most recent results. |
+| `/jobs/:id` | Live progress for one scrape. Leaving the page doesn't stop the scrape; when it finishes you're taken to the result. |
+| `/r/:id` | A result, at a link you can share. Tabs cover the overview, text, links, images, tables, metadata and raw JSON, each with search. Export it as JSON, Markdown or CSV. |
+| `/history` | Every result, with search, filters by kind of site, and delete. The search lives in the URL, so it can be shared. |
+
+History is shared by everyone using one Scrapable server until accounts arrive.
 
 ## Prerequisites
 
@@ -97,7 +108,10 @@ automatically if Chromium is not installed.
 | `GET` | `/api/scrape/jobs/{id}` | Job status and progress, including the result once complete. |
 | `POST` | `/api/scrape/jobs/{id}/cancel` | Cancel a queued or running job. |
 | `GET` | `/api/scrape/jobs/{id}/events` | Server-Sent Events: `status` events, then `end`. |
+| `GET` | `/api/scrape/jobs` | Jobs that are queued or running, newest first. |
+| `GET` | `/api/results` | History: search (`q`), `category` filter, cursor pagination, category counts. |
 | `GET` | `/api/results/{id}` | A stored result (stays available after the job finishes). |
+| `DELETE` | `/api/results/{id}` | Delete a result and the job that produced it. |
 | `GET` | `/api/system/health` | Service status, browser availability and capacity. |
 
 ## Safety model

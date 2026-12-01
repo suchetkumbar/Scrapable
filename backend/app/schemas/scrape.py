@@ -143,3 +143,36 @@ class StoredResultResponse(ApiModel):
     job_id: str
     created_at: datetime
     result: ScrapeResponse
+
+
+class ResultSummary(ApiModel):
+    id: str
+    job_id: str
+    url: str
+    final_url: str
+    title: str
+    description: str
+    category_key: str
+    category_label: str
+    status_code: int | None
+    pages_scraped: int
+    created_at: datetime
+
+
+class CategoryCount(ApiModel):
+    key: str
+    label: str
+    count: int
+
+
+class ResultListResponse(ApiModel):
+    items: list[ResultSummary]
+    next_cursor: str | None
+    total: int = Field(description="Results matching the search and category filters.")
+    categories: list[CategoryCount] = Field(
+        description="Counts per category for the current search, ignoring the category filter."
+    )
+
+
+class ActiveJobsResponse(ApiModel):
+    items: list[ScrapeJobStatusResponse]

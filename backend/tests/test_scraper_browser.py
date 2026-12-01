@@ -45,6 +45,7 @@ async def test_follows_pagination_up_to_limit(site_url: str, fixture_deps: Scrap
         "Catalog page 3",
     ]
     assert result.pagination.stopped_reason == "No further pagination targets were detected."
+    assert result.title == "Catalog page 1"  # no "(+N pages)" suffix; pagination reports the count
     assert result.pagination.strategy == "multi_page_navigation"
     assert progress == sorted(progress)
     assert progress[-1] == 100
