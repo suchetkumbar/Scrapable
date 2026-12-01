@@ -21,19 +21,23 @@ export function AppShell() {
         Skip to content
       </a>
       <header className="border-b bg-background">
-        <div className="mx-auto flex max-w-5xl items-center gap-4 px-5 sm:gap-6 sm:px-8">
-          <Link to="/" className="py-3 text-lg font-extrabold tracking-tight" aria-label="Scrapable home">
+        <div className="mx-auto flex max-w-5xl items-center gap-2.5 px-4 sm:gap-6 sm:px-8">
+          <Link to="/" className="shrink-0 py-3 text-base font-extrabold tracking-tight sm:text-lg" aria-label="Scrapable home">
             <span className="mark">Scrapable</span>
           </Link>
-          <nav aria-label="Main" className="flex items-center gap-4 sm:gap-5">
+          <nav aria-label="Main" className="flex min-w-0 items-center gap-2.5 overflow-x-auto sm:gap-5">
             <NavLink to="/" end className={navLink}>
-              New scrape
+              <span className="sm:hidden">Scrape</span>
+              <span className="hidden sm:inline">New scrape</span>
             </NavLink>
             <NavLink to="/history" className={navLink}>
               History
             </NavLink>
+            <NavLink to="/recipes" className={navLink}>
+              Recipes
+            </NavLink>
           </nav>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <BackendStatus />
             <ThemeToggle />
           </div>
@@ -54,7 +58,7 @@ function ThemeToggle() {
       type="button"
       onClick={() => setTheme(dark ? "light" : "dark")}
       aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-      className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
+      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-surface hover:text-foreground sm:p-2"
     >
       {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </button>

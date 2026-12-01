@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { LIMITS, useScrapeOptions, type ScrapeOptions } from "@/hooks/use-scrape-options";
+import type { Recipe } from "@/lib/api/types";
+import { recipeForUrl } from "@/lib/recipes";
 import type { PaginationMode } from "@/lib/scrape";
 import { normaliseUrl } from "@/lib/url";
 import { cn } from "@/lib/utils";
@@ -19,19 +21,31 @@ interface ScrapeFormProps {
   initialUrl?: string;
   busy?: boolean;
   error?: string | null;
+  recipes?: Recipe[];
+  recipeId?: string;
+  onRecipeChange?: (recipeId: string) => void;
   onSubmit: (url: string, options: ScrapeOptions) => void;
 }
 
-export function ScrapeForm({ initialUrl = "", busy = false, error, onSubmit }: ScrapeFormProps) {
+export function ScrapeForm({
+  initialUrl = "",
+  busy = false,
+  error,
+  recipes = [],
+  recipeId = "",
+  onRecipeChange,
+  onSubmit,
+}: ScrapeFormProps) {
   const { options, update, reset } = useScrapeOptions();
   const [url, setUrl] = useState(initialUrl);
   const [invalid, setInvalid] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const ids = { input: useId(), help: useId(), error: useId(), advanced: useId() };
+  const ids = { input: useId(), help: useId(), error: useId(), advanced: useId(), recipe: useId() };
+  const normalised = normaliseUrl(url);
+  const suggestion = !recipeId && normalised ? recipeForUrl(recipes, normalised) : undefined;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const normalised = normaliseUrl(url);
     setInvalid(!normalised);
     if (normalised) onSubmit(normalised, options);
   };
@@ -123,6 +137,35 @@ export function ScrapeForm({ initialUrl = "", busy = false, error, onSubmit }: S
           <ChevronDown className={cn("size-4 transition-transform", showAdvanced && "rotate-180")} aria-hidden="true" />
         </button>
       </div>
+
+      {onRecipeChange && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          <label htmlFor={ids.recipe}>Extract with</label>
+          <select
+            id={ids.recipe}
+            value={recipeId}
+            disabled={busy}
+            onChange={(event) => onRecipeChange(event.target.value)}
+            className="h-9 rounded-md border border-input bg-card px-2"
+          >
+            <option value="">Automatic detection</option>
+            {recipes.map((recipe) => (
+              <option key={recipe.id} value={recipe.id}>
+                Recipe: {recipe.name}
+              </option>
+            ))}
+          </select>
+          {suggestion && (
+            <button
+              type="button"
+              onClick={() => onRecipeChange(suggestion.id)}
+              className="rounded-md bg-mark px-2 py-1 text-mark-foreground hover:bg-mark/80"
+            >
+              Use your "{suggestion.name}" recipe for this site
+            </button>
+          )}
+        </div>
+      )}
 
       {showAdvanced && (
         <fieldset id={ids.advanced} className="flex flex-wrap items-end gap-x-8 gap-y-4 rounded-lg bg-surface p-4">

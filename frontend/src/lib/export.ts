@@ -1,4 +1,4 @@
-import type { ScrapeResult, ScrapedTable } from "@/lib/api/types";
+import type { Dataset, DatasetValue, ScrapeResult, ScrapedTable } from "@/lib/api/types";
 import { hostname } from "@/lib/format";
 
 /** RFC 4180 CSV. Cells that could be read as spreadsheet formulas are prefixed with a quote. */
@@ -82,3 +82,20 @@ export function downloadText(fileName: string, content: string, mimeType: string
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
+const cellText = (value: DatasetValue) => (Array.isArray(value) ? value.join("; ") : (value ?? ""));
+
+/** One row per item; lists become "a; b; c" so every value fits in one spreadsheet cell. */
+export const datasetCsv = (dataset: Dataset) =>
+  toCsv([
+    dataset.columns.map((column) => column.label),
+    ...dataset.rows.map((row) => dataset.columns.map((column) => cellText(row[column.key] ?? null))),
+  ]);
+
+/** Rows as objects keyed by column label, the shape most tools expect. */
+export const datasetJson = (dataset: Dataset) =>
+  `${JSON.stringify(
+    dataset.rows.map((row) => Object.fromEntries(dataset.columns.map((column) => [column.label, row[column.key] ?? null]))),
+    null,
+    2
+  )}\n`;

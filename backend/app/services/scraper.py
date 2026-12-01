@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from urllib.parse import urljoin
@@ -14,6 +15,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from backend.app.schemas.scrape import PaginationCandidate, PaginationMode, ScrapeRequest, ScrapeResponse
 from backend.app.services.browser_pool import BrowserPool
+from backend.app.services.dataset_script import DATASET_SCRIPT
 from backend.app.services.errors import (
     BlockedAccessError,
     PageFetchError,
@@ -50,6 +52,8 @@ __all__ = [
     "requested_page_target",
     "scrape_page",
 ]
+
+logger = logging.getLogger(__name__)
 
 # Extraction reads these from the DOM, so their bytes never need to be downloaded.
 SKIPPED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
@@ -367,6 +371,7 @@ async def _capture_snapshot(run: _Run, page: Page, url: str, page_number: int) -
         f"Extracting page {page_number}...", _page_progress(page_number, total, 0.72), page_number - 1
     )
     raw = await page.evaluate(EXTRACTION_SCRIPT)
+    datasets_raw = await _evaluate_datasets(page, request)
     return snapshot_from_raw(
         raw=raw,
         request=request,
@@ -375,7 +380,25 @@ async def _capture_snapshot(run: _Run, page: Page, url: str, page_number: int) -
         page_number=page_number,
         status_code=status_code,
         robots=robots,
+        datasets_raw=datasets_raw,
     )
+
+
+async def _evaluate_datasets(page: Page, request: ScrapeRequest) -> object:
+    """Run recipe, list detection and JSON-LD collection. A failure here never fails the page."""
+    if not request.detect_lists and request.recipe is None:
+        argument: dict[str, object] = {"recipe": None, "detect": False, "maxRows": request.max_items}
+    else:
+        argument = {
+            "recipe": request.recipe.model_dump(by_alias=True) if request.recipe else None,
+            "detect": request.detect_lists,
+            "maxRows": request.max_items,
+        }
+    try:
+        return await page.evaluate(DATASET_SCRIPT, argument)
+    except PlaywrightError:
+        logger.warning("Structured extraction failed on %s", page.url, exc_info=True)
+        return None
 
 
 async def _wait_for_page(page: Page, request: ScrapeRequest) -> None:

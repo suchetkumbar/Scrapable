@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.db.base import Base, UTCDateTime, utcnow
@@ -69,9 +69,29 @@ class ScrapeResult(Base):
     status_code: Mapped[int | None] = mapped_column(Integer)
     pages_scraped: Mapped[int] = mapped_column(Integer)
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Test runs from the recipe editor: hidden from history and cleaned up after a day.
+    is_preview: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
     job: Mapped[ScrapeJob] = relationship(back_populates="result", lazy="raise")
 
     __table_args__ = (Index("ix_scrape_results_owner_id_created_at", "owner_id", "created_at"),)
+
+
+class Recipe(Base):
+    """A saved extraction recipe: which elements are items, and which values to read from each."""
+
+    __tablename__ = "recipes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str | None] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    site: Mapped[str | None] = mapped_column(String(253), index=True)
+    item_selector: Mapped[str] = mapped_column(Text)
+    fields: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (Index("ix_recipes_owner_id_updated_at", "owner_id", "updated_at"),)

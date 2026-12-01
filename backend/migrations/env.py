@@ -46,6 +46,12 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_migrations_online() -> None:
     engine = create_async_engine(database_url())
+    if engine.dialect.name == "sqlite":
+        # Switch to WAL once, before the API and worker open their own connections: switching later
+        # needs an exclusive lock that a busy worker may hold. Done on its own connection so it
+        # doesn't interfere with the migration transaction.
+        async with engine.connect() as connection:
+            await connection.exec_driver_sql("PRAGMA journal_mode=WAL")
     async with engine.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await engine.dispose()

@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ResultRows } from "@/components/history/ResultRows";
 import { ActiveJobs } from "@/components/scrape/ActiveJobs";
 import { ScrapeForm } from "@/components/scrape/ScrapeForm";
 import { useStartScrape } from "@/hooks/use-start-scrape";
+import { listRecipes } from "@/lib/recipes";
 import { listResults } from "@/lib/scrape";
 
 // Sites built for scraping practice, so first-time users have something safe to try.
@@ -14,6 +16,8 @@ export default function HomePage() {
   const [params] = useSearchParams();
   const start = useStartScrape();
   const recent = useQuery({ queryKey: ["results", { limit: 5 }], queryFn: () => listResults({ limit: 5 }) });
+  const recipes = useQuery({ queryKey: ["recipes"], queryFn: listRecipes });
+  const [recipeId, setRecipeId] = useState(params.get("recipe") ?? "");
 
   return (
     <>
@@ -29,7 +33,10 @@ export default function HomePage() {
             initialUrl={params.get("url") ?? ""}
             busy={start.isPending}
             error={start.error?.message}
-            onSubmit={(url, options) => start.mutate({ url, options })}
+            recipes={recipes.data}
+            recipeId={recipeId}
+            onRecipeChange={setRecipeId}
+            onSubmit={(url, options) => start.mutate({ url, options, recipeId: recipeId || undefined })}
           />
         </div>
       </section>

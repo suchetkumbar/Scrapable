@@ -125,3 +125,28 @@ def test_active_jobs_list(settings: Settings) -> None:
         client.post(f"/api/scrape/jobs/{job_id}/cancel")
         wait_for_state(settings.database_url, job_id, {"cancelled"})
         assert client.get("/api/scrape/jobs").json()["items"] == []
+
+
+def test_preview_results_stay_out_of_history_and_expire(client: TestClient, settings: Settings) -> None:
+    from tests.helpers import wait_for_state
+
+    job_id = client.post("/api/scrape/jobs", json={"url": "https://example.com/", "preview": True}).json()[
+        "jobId"
+    ]
+    result_id = wait_for_state(settings.database_url, job_id, {"completed"}).result_id
+    assert client.get(f"/api/results/{result_id}").status_code == 200
+    assert client.get("/api/results").json()["total"] == 0
+
+    async def expire() -> int:
+        from backend.app.repositories import jobs as job_repo
+
+        db = Database(settings.database_url)
+        async with db.session() as session:
+            kept = await job_repo.delete_old_previews(session, older_than=timedelta(days=1))
+            removed = await job_repo.delete_old_previews(session, older_than=timedelta(seconds=-1))
+        await db.dispose()
+        assert kept == 0
+        return removed
+
+    assert asyncio.run(expire()) == 1
+    assert client.get(f"/api/results/{result_id}").status_code == 404

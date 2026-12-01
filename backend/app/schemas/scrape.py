@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import Field, HttpUrl
 
 from backend.app.schemas.base import ApiModel
+from backend.app.schemas.datasets import Dataset, RecipeSpec
 
 PaginationMode = Literal["current", "next", "all"]
 JobState = Literal["queued", "running", "completed", "failed", "cancelled"]
@@ -17,6 +18,18 @@ class ScrapeRequest(ApiModel):
     pagination_mode: PaginationMode = "current"
     page_limit: int = Field(default=3, ge=1, le=10)
     enable_infinite_scroll: bool = True
+    detect_lists: bool = Field(
+        default=True, description="Find repeated items (cards, rows, listings) automatically."
+    )
+    recipe_id: str | None = Field(default=None, max_length=36, description="Apply a saved recipe.")
+    preview: bool = Field(
+        default=False,
+        description="A test run, such as from the recipe editor: hidden from history, deleted after a day.",
+    )
+    recipe: RecipeSpec | None = Field(
+        default=None,
+        description="Apply an unsaved recipe (for testing). Filled in by the server from recipeId.",
+    )
 
 
 class ScrapedImage(ApiModel):
@@ -114,6 +127,7 @@ class ScrapeResponse(ApiModel):
     robots: RobotsReport
     classification: ClassificationReport
     pagination: PaginationReport
+    datasets: list[Dataset] = Field(default_factory=list)
     scraped_at: datetime
 
 

@@ -1,7 +1,15 @@
 # Scrapable
 
 Scrapable renders any public web page in a real headless browser, classifies what kind of site it is,
-follows pagination and infinite scroll, and turns the result into structured data.
+follows pagination and infinite scroll, and turns the result into structured data:
+
+- **Automatic lists.** It finds repeated items on a page (quotes, product cards, listings), works out
+  their fields, and returns them as a table. Navigation menus are kept out of the way.
+- **Recipes.** You choose exactly what to extract with CSS selectors: one row per item, one column per
+  field. Save a recipe for a site and every scrape of it returns the same table. A detected list can
+  become a recipe in one click.
+- **Embedded data.** schema.org JSON-LD (products, articles, jobs, events) is grouped by type and
+  flattened into tables.
 
 - `frontend/` - React + Vite + Tailwind app: scrape, follow live progress, browse and export results, history
 - `backend/` - FastAPI API, a Playwright scrape worker, SQLAlchemy models and Alembic migrations
@@ -42,6 +50,11 @@ follows pagination and infinite scroll, and turns the result into structured dat
 | `/jobs/:id` | Live progress for one scrape. Leaving the page doesn't stop the scrape; when it finishes you're taken to the result. |
 | `/r/:id` | A result, at a link you can share. Tabs cover the overview, text, links, images, tables, metadata and raw JSON, each with search. Export it as JSON, Markdown or CSV. |
 | `/history` | Every result, with search, filters by kind of site, and delete. The search lives in the URL, so it can be shared. |
+| `/recipes` | Saved recipes, plus templates to start from. The editor can test a recipe on a page without adding it to your history. |
+
+On a result, the **Data** tab lists every table Scrapable found. Each one can be searched, downloaded as
+CSV or JSON, or saved as a recipe. When you paste an address for a site that has a saved recipe, the
+scrape form suggests it.
 
 History is shared by everyone using one Scrapable server until accounts arrive.
 
@@ -112,6 +125,13 @@ automatically if Chromium is not installed.
 | `GET` | `/api/results` | History: search (`q`), `category` filter, cursor pagination, category counts. |
 | `GET` | `/api/results/{id}` | A stored result (stays available after the job finishes). |
 | `DELETE` | `/api/results/{id}` | Delete a result and the job that produced it. |
+| `GET` `POST` | `/api/recipes` | List or create saved recipes. |
+| `GET` `PUT` `DELETE` | `/api/recipes/{id}` | Read, replace or delete a recipe. |
+| `GET` | `/api/recipes/templates` | Built-in starting points. |
+
+Scrape requests accept `recipeId` (a saved recipe, copied into the job so later edits don't change
+past results) or an inline `recipe`, plus `detectLists` and `preview` (a test run kept out of
+history and deleted after a day). Every result has a `datasets` array.
 | `GET` | `/api/system/health` | Service status, browser availability and capacity. |
 
 ## Safety model
@@ -128,6 +148,8 @@ Scrapable fetches arbitrary URLs on behalf of users, so the backend treats every
   honoured between pages (capped by `SCRAPABLE_MAX_CRAWL_DELAY`).
 - **Capacity:** each worker runs at most `SCRAPABLE_MAX_CONCURRENT_JOBS` scrapes at once. There are caps
   on queued jobs and on active jobs per client, plus a per-client rate limit on job creation.
+- **Recipes run no code.** A recipe is only CSS selectors and attribute names. An invalid selector is
+  reported on its dataset instead of failing the scrape.
 - **Errors:** only messages written for users are returned. Unexpected failures are logged
   server-side and reported with a short reference id.
 

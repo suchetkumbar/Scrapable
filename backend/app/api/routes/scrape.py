@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from backend.app.api.deps import ClientIdDep, ServicesDep, SessionDep
 from backend.app.repositories import jobs as job_repo
+from backend.app.repositories import recipes as recipe_repo
 from backend.app.schemas.scrape import ActiveJobsResponse, ScrapeJobStatusResponse, ScrapeRequest
 from backend.app.services.scraper import requested_page_target
 from backend.app.services.url_safety import UnsafeUrlError
@@ -40,6 +41,17 @@ async def create_scrape_job(
         await services.guard.validate_async(str(request.url))
     except UnsafeUrlError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if request.recipe_id and request.recipe:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Send either recipeId or recipe, not both.",
+        )
+    if request.recipe_id:
+        saved = await recipe_repo.get_recipe(session, request.recipe_id)
+        if saved is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe was not found.")
+        request = request.model_copy(update={"recipe": recipe_repo.to_spec(saved)})
 
     retry_after = services.job_rate_limiter.hit(client_id)
     if retry_after is not None:

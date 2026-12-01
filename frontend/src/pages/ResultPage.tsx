@@ -3,6 +3,7 @@ import { Link2, RotateCw, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
+import { DataPanel } from "@/components/result/DataPanel";
 import { ExportMenu } from "@/components/result/ExportMenu";
 import { ImagesPanel } from "@/components/result/ImagesPanel";
 import { JsonPanel } from "@/components/result/JsonPanel";
@@ -74,6 +75,8 @@ function ResultView({ id, createdAt, result }: { id: string; createdAt: string; 
       toast.error("Couldn't copy the link");
     }
   };
+
+  const hasData = (result.datasets ?? []).some((dataset) => dataset.rows.length > 0);
 
   // For multi-page scrapes, link the first page (after redirects), not the last one visited.
   const pageUrl = result.pagination.pageSummaries[0]?.finalUrl ?? result.finalUrl;
@@ -147,8 +150,9 @@ function ResultView({ id, createdAt, result }: { id: string; createdAt: string; 
         </dl>
       </header>
 
-      <Tabs defaultValue="overview" className="mt-10">
+      <Tabs defaultValue={hasData ? "data" : "overview"} className="mt-10">
         <TabsList aria-label="Result sections">
+          <TabsTrigger value="data">Data</TabsTrigger>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="text">Text</TabsTrigger>
           <TabsTrigger value="links">Links</TabsTrigger>
@@ -157,6 +161,9 @@ function ResultView({ id, createdAt, result }: { id: string; createdAt: string; 
           <TabsTrigger value="metadata">Metadata</TabsTrigger>
           <TabsTrigger value="json">JSON</TabsTrigger>
         </TabsList>
+        <TabsContent value="data">
+          <DataPanel result={result} />
+        </TabsContent>
         <TabsContent value="overview">
           <OverviewPanel result={result} />
         </TabsContent>

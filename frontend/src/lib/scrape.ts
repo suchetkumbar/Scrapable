@@ -1,5 +1,12 @@
 import { apiRequest } from "@/lib/api/client";
-import type { ActiveJobs, PaginationMode, ResultList, ScrapeJobStatus, StoredResult } from "@/lib/api/types";
+import type {
+  ActiveJobs,
+  PaginationMode,
+  RecipeField,
+  ResultList,
+  ScrapeJobStatus,
+  StoredResult,
+} from "@/lib/api/types";
 
 export type {
   ClassificationResult,
@@ -18,6 +25,16 @@ export interface StartScrapeJobInput {
   timeoutMs?: number;
   renderDelayMs?: number;
   maxItems?: number;
+  recipeId?: string;
+  recipe?: RecipeSpecInput;
+  detectLists?: boolean;
+  preview?: boolean;
+}
+
+export interface RecipeSpecInput {
+  name?: string | null;
+  itemSelector: string;
+  fields: RecipeField[];
 }
 
 const jobPath = (jobId: string) => `/scrape/jobs/${encodeURIComponent(jobId)}`;

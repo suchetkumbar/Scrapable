@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,6 +9,8 @@ from typing import Any
 from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+
+logger = logging.getLogger(__name__)
 
 
 class Database:
@@ -47,11 +50,19 @@ def _create_engine(url: str, *, echo: bool) -> AsyncEngine:
         @event.listens_for(engine.sync_engine, "connect")
         def _sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
             cursor = dbapi_connection.cursor()
-            # WAL lets the API read while the worker writes progress; foreign keys are off by default.
-            cursor.execute("PRAGMA journal_mode=WAL")
+            # Wait for locks instead of failing; this must come first so the statements below wait too.
+            cursor.execute("PRAGMA busy_timeout=30000")
+            # WAL lets the API read while the worker writes. The mode is stored in the database file,
+            # and switching needs an exclusive lock, so only switch when it isn't already set.
+            # Migrations set it first (see migrations/env.py); this covers databases created elsewhere.
+            cursor.execute("PRAGMA journal_mode")
+            if str(cursor.fetchone()[0]).lower() != "wal":
+                try:
+                    cursor.execute("PRAGMA journal_mode=WAL")
+                except Exception:  # Another connection holds a lock; WAL is an optimisation.
+                    logger.debug("Could not switch SQLite to WAL mode yet", exc_info=True)
             cursor.execute("PRAGMA synchronous=NORMAL")
             cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.execute("PRAGMA busy_timeout=30000")
             cursor.close()
 
     return engine

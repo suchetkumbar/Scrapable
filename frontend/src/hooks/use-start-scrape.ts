@@ -10,7 +10,8 @@ export function useStartScrape() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ url, options }: { url: string; options: ScrapeOptions }) => startScrapeJob({ url, ...options }),
+    mutationFn: ({ url, options, recipeId }: { url: string; options: ScrapeOptions; recipeId?: string }) =>
+      startScrapeJob({ url, ...options, ...(recipeId ? { recipeId } : {}) }),
     onSuccess: (job) => {
       void queryClient.invalidateQueries({ queryKey: ["active-jobs"] });
       navigate(`/jobs/${job.jobId}`);

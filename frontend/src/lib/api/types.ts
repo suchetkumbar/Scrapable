@@ -11,6 +11,13 @@ export type BackendHealth = Schemas["HealthResponse"];
 export type ResultSummary = Schemas["ResultSummary"];
 export type ResultList = Schemas["ResultListResponse"];
 export type ActiveJobs = Schemas["ActiveJobsResponse"];
+export type Dataset = Schemas["Dataset"];
+export type DatasetColumn = Schemas["DatasetColumn"];
+export type DatasetValue = Dataset["rows"][number][string];
+export type RecipeField = Schemas["RecipeField"];
+export type RecipeInput = Schemas["RecipeInput"];
+export type Recipe = Schemas["RecipeResponse"];
+export type RecipeTemplate = Schemas["RecipeTemplate"];
 
 export type ScrapedLink = Schemas["ScrapedLink"];
 export type ScrapedImage = Schemas["ScrapedImage"];

@@ -4,6 +4,60 @@
  */
 
 export interface paths {
+    "/api/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Recipes */
+        get: operations["list_recipes_api_recipes_get"];
+        put?: never;
+        /** Create Recipe */
+        post: operations["create_recipe_api_recipes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipes/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Templates */
+        get: operations["list_templates_api_recipes_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipes/{recipe_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Recipe */
+        get: operations["get_recipe_api_recipes__recipe_id__get"];
+        /** Update Recipe */
+        put: operations["update_recipe_api_recipes__recipe_id__put"];
+        post?: never;
+        /** Delete Recipe */
+        delete: operations["delete_recipe_api_recipes__recipe_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/results": {
         parameters: {
             query?: never;
@@ -188,6 +242,55 @@ export interface components {
             /** Semanticscore */
             semanticScore: number;
         };
+        /** Dataset */
+        Dataset: {
+            /** Columns */
+            columns: components["schemas"]["DatasetColumn"][];
+            /** Errors */
+            errors?: string[];
+            /** Itemselector */
+            itemSelector?: string | null;
+            /**
+             * Key
+             * @description Stable identifier, unique within one result.
+             */
+            key: string;
+            /** Label */
+            label: string;
+            /** Rows */
+            rows: {
+                [key: string]: string | string[] | null;
+            }[];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "recipe" | "detected" | "structured_data";
+            /**
+             * Totalrows
+             * @description Matching items before the row cap was applied.
+             */
+            totalRows: number;
+        };
+        /** DatasetColumn */
+        DatasetColumn: {
+            /**
+             * Attribute
+             * @default text
+             */
+            attribute: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Multiple
+             * @default false
+             */
+            multiple: boolean;
+            /** Selector */
+            selector?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -287,6 +390,113 @@ export interface components {
             supportsInfiniteScroll: boolean;
             /** Visitedurls */
             visitedUrls: string[];
+        };
+        /** RecipeField */
+        RecipeField: {
+            /**
+             * Attribute
+             * @default text
+             */
+            attribute: string;
+            /**
+             * Multiple
+             * @description Keep every match instead of only the first.
+             * @default false
+             */
+            multiple: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Selector
+             * @description CSS selector relative to each item. Leave empty to read the item itself.
+             * @default
+             */
+            selector: string;
+        };
+        /** RecipeInput */
+        RecipeInput: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Fields */
+            fields: components["schemas"]["RecipeField"][];
+            /** Itemselector */
+            itemSelector: string;
+            /** Name */
+            name: string;
+            /**
+             * Site
+             * @description Hostname the recipe is for, such as books.toscrape.com. Used for suggestions.
+             */
+            site?: string | null;
+        };
+        /** RecipeListResponse */
+        RecipeListResponse: {
+            /** Items */
+            items: components["schemas"]["RecipeResponse"][];
+        };
+        /** RecipeResponse */
+        RecipeResponse: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Fields */
+            fields: components["schemas"]["RecipeField"][];
+            /** Id */
+            id: string;
+            /** Itemselector */
+            itemSelector: string;
+            /** Name */
+            name: string;
+            /**
+             * Site
+             * @description Hostname the recipe is for, such as books.toscrape.com. Used for suggestions.
+             */
+            site?: string | null;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /**
+         * RecipeSpec
+         * @description What to extract: one row per element matching ``item_selector``, one column per field.
+         */
+        RecipeSpec: {
+            /** Fields */
+            fields: components["schemas"]["RecipeField"][];
+            /** Itemselector */
+            itemSelector: string;
+            /** Name */
+            name?: string | null;
+        };
+        /** RecipeTemplate */
+        RecipeTemplate: {
+            /** Description */
+            description: string;
+            /** Fields */
+            fields: components["schemas"]["RecipeField"][];
+            /** Itemselector */
+            itemSelector: string;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+        };
+        /** RecipeTemplateListResponse */
+        RecipeTemplateListResponse: {
+            /** Items */
+            items: components["schemas"]["RecipeTemplate"][];
         };
         /** ResultListResponse */
         ResultListResponse: {
@@ -390,6 +600,12 @@ export interface components {
         /** ScrapeRequest */
         ScrapeRequest: {
             /**
+             * Detectlists
+             * @description Find repeated items (cards, rows, listings) automatically.
+             * @default true
+             */
+            detectLists: boolean;
+            /**
              * Enableinfinitescroll
              * @default true
              */
@@ -411,6 +627,19 @@ export interface components {
              */
             paginationMode: "current" | "next" | "all";
             /**
+             * Preview
+             * @description A test run, such as from the recipe editor: hidden from history, deleted after a day.
+             * @default false
+             */
+            preview: boolean;
+            /** @description Apply an unsaved recipe (for testing). Filled in by the server from recipeId. */
+            recipe?: components["schemas"]["RecipeSpec"] | null;
+            /**
+             * Recipeid
+             * @description Apply a saved recipe.
+             */
+            recipeId?: string | null;
+            /**
              * Renderdelayms
              * @default 1200
              */
@@ -429,6 +658,8 @@ export interface components {
         /** ScrapeResponse */
         ScrapeResponse: {
             classification: components["schemas"]["ClassificationReport"];
+            /** Datasets */
+            datasets?: components["schemas"]["Dataset"][];
             /** Description */
             description: string;
             /** Finalurl */
@@ -522,6 +753,174 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_recipes_api_recipes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeListResponse"];
+                };
+            };
+        };
+    };
+    create_recipe_api_recipes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipeInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_templates_api_recipes_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeTemplateListResponse"];
+                };
+            };
+        };
+    };
+    get_recipe_api_recipes__recipe_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_recipe_api_recipes__recipe_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipeInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_recipe_api_recipes__recipe_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_results_api_results_get: {
         parameters: {
             query?: {

@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.db.base import utcnow
@@ -151,6 +151,7 @@ async def complete_job(session: AsyncSession, job_id: str, response: ScrapeRespo
         status_code=response.status_code,
         pages_scraped=response.pagination.pages_scraped,
         data=response.model_dump(mode="json", by_alias=False),
+        is_preview=bool(job.options.get("preview")),
     )
     session.add(result)
     now = utcnow()
@@ -224,6 +225,25 @@ async def requeue_expired(session: AsyncSession, *, max_attempts: int) -> list[s
             job.state, job.stage, job.progress = "queued", "Resuming after an interruption...", 0
     await session.commit()
     return touched
+
+
+async def delete_old_previews(session: AsyncSession, *, older_than: timedelta) -> int:
+    """Remove preview jobs (and their results) once they are no longer needed."""
+    cutoff = utcnow() - older_than
+    job_ids = list(
+        (
+            await session.scalars(
+                select(ScrapeResult.job_id).where(
+                    ScrapeResult.is_preview.is_(True), ScrapeResult.created_at < cutoff
+                )
+            )
+        ).all()
+    )
+    if job_ids:
+        await session.execute(delete(ScrapeResult).where(ScrapeResult.job_id.in_(job_ids)))
+        await session.execute(delete(ScrapeJob).where(ScrapeJob.id.in_(job_ids)))
+        await session.commit()
+    return len(job_ids)
 
 
 async def release_running(session: AsyncSession, *, worker_id: str) -> None:

@@ -100,6 +100,24 @@ export function mockApi(routes: Record<string, Handler>) {
   return { calls, spy };
 }
 
+export const quotesDataset = {
+  key: "list:div.quote",
+  label: "Quote list",
+  source: "detected",
+  itemSelector: "div.quote",
+  columns: [
+    { key: "text", label: "Text", selector: "span.text", attribute: "text", multiple: false },
+    { key: "author", label: "Author", selector: "small.author", attribute: "text", multiple: false },
+    { key: "tag", label: "Tag", selector: "a.tag", attribute: "text", multiple: true },
+  ],
+  rows: [
+    { text: "The world as we have created it", author: "Albert Einstein", tag: ["change", "world"] },
+    { text: "It is our choices", author: "J.K. Rowling", tag: ["abilities"] },
+  ],
+  totalRows: 2,
+  errors: [],
+};
+
 export const storedResultPayload = {
   id: "result-1",
   jobId: "job-123",
@@ -111,6 +129,7 @@ export const storedResultPayload = {
       { href: "https://www.iana.org/domains/example", text: "More information" },
     ],
     tables: [{ caption: "Prices", rows: [["Item", "Price"], ["Tea", "-3.50"]] }],
+    datasets: [quotesDataset],
   },
 };
 
@@ -146,4 +165,20 @@ export const baseRoutes = {
   "GET /system/health": () => json(healthPayload),
   "GET /results": () => json(resultListPayload([])),
   "GET /scrape/jobs": () => json({ items: [] }),
+  "GET /recipes": () => json({ items: [] }),
 };
+
+
+export function recipePayload(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "recipe-1",
+    name: "Quotes",
+    description: "",
+    site: "example.com",
+    itemSelector: "div.quote",
+    fields: [{ name: "Text", selector: "span.text", attribute: "text", multiple: false }],
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    ...overrides,
+  };
+}

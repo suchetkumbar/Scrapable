@@ -19,7 +19,11 @@ import socket
 import sys
 import threading
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
+from typing import Any
 from uuid import uuid4
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import Settings
 from backend.app.db.database import Database
@@ -39,6 +43,7 @@ ChangeCallback = Callable[[str], None]
 
 IDLE_POLL_SECONDS = 2.0
 MAINTENANCE_INTERVAL_SECONDS = 15.0
+PREVIEW_RETENTION = timedelta(days=1)
 
 
 def build_scraper_deps(settings: Settings) -> ScraperDeps:
@@ -92,6 +97,8 @@ class ScrapeWorker:
         self._wake: asyncio.Event | None = None
         self._stopping = False
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # Database operations in flight. Shutdown waits for these so no query outlives the loop.
+        self._db_tasks: set[asyncio.Task[Any]] = set()
         self._db: Database | None = None
 
     # Thread-mode controls (callable from any thread) -------------------------------
@@ -153,9 +160,12 @@ class ScrapeWorker:
                 task.cancel()
             if self._tasks:
                 await asyncio.wait(list(self._tasks.values()), timeout=10)
+            if self._db_tasks:
+                await asyncio.wait(set(self._db_tasks), timeout=10)
             with contextlib.suppress(Exception):
-                async with self._db.session() as session:
-                    await job_repo.release_running(session, worker_id=self.worker_id)
+                await self._in_session(
+                    lambda session: job_repo.release_running(session, worker_id=self.worker_id)
+                )
             with contextlib.suppress(Exception):
                 await close_scraper_deps(deps)
             await self._db.dispose()
@@ -171,8 +181,11 @@ class ScrapeWorker:
         assert self._db is not None
         assert self._wake is not None
         while True:
-            async with self._db.session() as session:
-                job = await job_repo.claim_next(session, worker_id=self.worker_id, lease_seconds=self._lease)
+            job = await self._in_session(
+                lambda session: job_repo.claim_next(
+                    session, worker_id=self.worker_id, lease_seconds=self._lease
+                )
+            )
 
             if job is None:
                 self._wake.clear()
@@ -185,6 +198,12 @@ class ScrapeWorker:
             self._tasks[job.id] = task
             try:
                 await asyncio.wait({task})
+            except asyncio.CancelledError:
+                # The worker is stopping. Stop the job and wait for it here: once this slot lets go,
+                # nothing else would, and the job would keep writing after the engine is disposed.
+                task.cancel()
+                await asyncio.wait({task}, timeout=10)
+                raise
             finally:
                 self._tasks.pop(job.id, None)
 
@@ -196,21 +215,26 @@ class ScrapeWorker:
     async def _maintenance(self) -> None:
         assert self._db is not None
         try:
-            async with self._db.session() as session:
-                touched = await job_repo.requeue_expired(session, max_attempts=self.settings.job_max_attempts)
+            touched = await self._in_session(
+                lambda session: job_repo.requeue_expired(session, max_attempts=self.settings.job_max_attempts)
+            )
         except Exception:
             logger.exception("Job maintenance failed")
             return
         for job_id in touched:
             self._notify(job_id)
+        try:
+            await self._in_session(
+                lambda session: job_repo.delete_old_previews(session, older_than=PREVIEW_RETENTION)
+            )
+        except Exception:
+            logger.exception("Preview cleanup failed")
         if touched and self._wake is not None:
             self._wake.set()
 
     # One job --------------------------------------------------------------------
 
     async def _run_job(self, job: ScrapeJob, deps: ScraperDeps) -> None:
-        assert self._db is not None
-        db = self._db
         job_id = job.id
         request = ScrapeRequest.model_validate(job.options)
 
@@ -248,8 +272,7 @@ class ScrapeWorker:
                 f"An unexpected error occurred while scraping (reference {job_id[:8]}).",
             )
         else:
-            async with db.session() as session:
-                await job_repo.complete_job(session, job_id, response)
+            await self._in_session(lambda session: job_repo.complete_job(session, job_id, response))
             self._notify(job_id)
         finally:
             # Await the heartbeat so none of its database calls outlive the engine at shutdown.
@@ -268,19 +291,43 @@ class ScrapeWorker:
                 logger.warning("Heartbeat failed for job %s", job_id, exc_info=True)
 
     async def _record(self, job_id: str, **fields: object) -> bool:
-        assert self._db is not None
-        async with self._db.session() as session:
-            cancel = await job_repo.record_progress(
+        cancel = await self._in_session(
+            lambda session: job_repo.record_progress(
                 session, job_id, worker_id=self.worker_id, lease_seconds=self._lease, **fields
             )
+        )
         self._notify(job_id)
         return cancel
 
     async def _finish(self, job_id: str, state: str, stage: str, error: str | None) -> None:
-        assert self._db is not None
-        async with self._db.session() as session:
-            await job_repo.finish_job(session, job_id, state=state, stage=stage, error=error)
+        await self._in_session(
+            lambda session: job_repo.finish_job(session, job_id, state=state, stage=stage, error=error)
+        )
         self._notify(job_id)
+
+    async def _in_session[T](self, operation: Callable[[AsyncSession], Awaitable[T]]) -> T:
+        """Run one database operation in its own session, shielded from cancellation.
+
+        Cancelling a task mid-query leaves the query running on aiosqlite's thread; if the loop then
+        closes, that thread crashes delivering the result. Shielded, tracked operations always finish,
+        and shutdown waits for them before disposing the engine.
+        """
+        assert self._db is not None
+        db = self._db
+
+        async def run() -> T:
+            async with db.session() as session:
+                return await operation(session)
+
+        task = asyncio.ensure_future(run())
+        self._db_tasks.add(task)
+        task.add_done_callback(self._forget_db_task)
+        return await asyncio.shield(task)
+
+    def _forget_db_task(self, task: asyncio.Task[Any]) -> None:
+        self._db_tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None and self._stopping:
+            logger.debug("Database operation failed during shutdown", exc_info=task.exception())
 
     def _cancel_local(self, job_id: str) -> None:
         task = self._tasks.get(job_id)

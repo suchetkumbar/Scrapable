@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urldefrag
 
+from backend.app.schemas.datasets import Dataset
 from backend.app.schemas.scrape import (
     PaginationCandidate,
     PaginationPageSummary,
@@ -23,6 +24,7 @@ from backend.app.schemas.scrape import (
     ScrapeResponse,
 )
 from backend.app.services.categorizer import classify_scrape
+from backend.app.services.datasets import build_page_datasets, merge_datasets
 from backend.app.services.robots import RobotsCheckResult
 
 
@@ -46,6 +48,7 @@ class PageSnapshot:
     next_url: str | None
     has_pagination: bool
     supports_infinite_scroll: bool
+    datasets: list[Dataset]
 
 
 def snapshot_from_raw(
@@ -57,6 +60,7 @@ def snapshot_from_raw(
     page_number: int,
     status_code: int | None,
     robots: RobotsCheckResult,
+    datasets_raw: Any = None,
 ) -> PageSnapshot:
     raw_result: dict[str, Any] = raw if isinstance(raw, dict) else {}
     final_url = normalize_url(final_url or url)
@@ -82,6 +86,7 @@ def snapshot_from_raw(
         next_url=clean_text(pagination_info.get("nextUrl", "")) or None,
         has_pagination=bool(pagination_info.get("hasPagination")) or bool(pagination_candidates),
         supports_infinite_scroll=bool(pagination_info.get("supportsInfiniteScroll")),
+        datasets=build_page_datasets(datasets_raw, request.recipe),
     )
 
 
@@ -183,6 +188,7 @@ def build_response(
         ),
         classification=classification,
         pagination=pagination,
+        datasets=merge_datasets([snapshot.datasets for snapshot in page_snapshots]),
         scraped_at=datetime.now(UTC),
     )
 
