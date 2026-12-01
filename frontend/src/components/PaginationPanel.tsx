@@ -17,7 +17,7 @@ const PaginationPanel: FC<Props> = ({ pagination }) => (
     <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
       <div>
         <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground mb-2">
-          Phase 4 pagination
+          Pagination
         </p>
         <h3 className="text-2xl font-semibold text-foreground">
           {pagination.pagesScraped} of {pagination.pagesRequested} page targets scraped

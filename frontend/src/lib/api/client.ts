@@ -1,9 +1,16 @@
 import { apiBaseUrl } from "@/lib/config";
 
-export async function apiRequest<T>(
-  path: string,
-  init?: RequestInit
-): Promise<T> {
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   let response: Response;
 
@@ -16,28 +23,38 @@ export async function apiRequest<T>(
       },
     });
   } catch (error) {
-    throw new Error(
-      "Could not reach the backend API. Check that the backend is running, then retry and inspect the backend terminal for scrape errors.",
+    throw new ApiError(
+      "Could not reach the Scrapable API. Check that the backend is running and try again.",
+      0,
       { cause: error }
     );
   }
 
   if (!response.ok) {
-    let detail = `API request failed with status ${response.status}`;
-
-    try {
-      const payload = await response.json();
-      if (typeof payload?.detail === "string") {
-        detail = payload.detail;
-      } else if (Array.isArray(payload?.detail)) {
-        detail = "Request validation failed.";
-      }
-    } catch {
-      // Fall back to the generic message when the response body is not JSON.
-    }
-
-    throw new Error(detail);
+    throw new ApiError(await readErrorDetail(response), response.status);
   }
 
   return (await response.json()) as T;
+}
+
+async function readErrorDetail(response: Response): Promise<string> {
+  const fallback =
+    response.status === 429
+      ? "Too many requests. Please wait a moment and try again."
+      : `Request failed with status ${response.status}.`;
+
+  try {
+    const payload: unknown = await response.json();
+    if (payload && typeof payload === "object" && "detail" in payload) {
+      const { detail } = payload as { detail: unknown };
+      if (typeof detail === "string") return detail;
+      if (Array.isArray(detail)) {
+        const first = detail[0] as { msg?: unknown } | undefined;
+        return typeof first?.msg === "string" ? `Invalid request: ${first.msg}` : "Invalid request.";
+      }
+    }
+  } catch {
+    // Non-JSON error bodies fall back to the generic message.
+  }
+  return fallback;
 }

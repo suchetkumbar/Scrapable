@@ -56,14 +56,15 @@ const PaginationControls: FC<Props> = ({
   >
     <div className="grid gap-4 lg:grid-cols-[1.4fr,0.8fr,0.8fr]">
       <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground mb-3">
+        <p id="pagination-mode-label" className="text-xs uppercase tracking-[0.2em] text-muted-foreground mb-3">
           Pagination mode
         </p>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-3" role="group" aria-labelledby="pagination-mode-label">
           {modes.map((item) => (
             <button
               key={item.value}
               type="button"
+              aria-pressed={mode === item.value}
               disabled={disabled}
               onClick={() => onModeChange(item.value)}
               className={`rounded-xl border px-4 py-3 text-left transition-colors ${
@@ -83,11 +84,15 @@ const PaginationControls: FC<Props> = ({
       </div>
 
       <div>
-        <label className="block text-xs uppercase tracking-[0.2em] text-muted-foreground mb-3">
+        <label
+          htmlFor="page-limit"
+          className="block text-xs uppercase tracking-[0.2em] text-muted-foreground mb-3"
+        >
           Page limit
         </label>
         <div className="rounded-xl border border-border/60 bg-secondary/20 px-4 py-3">
           <input
+            id="page-limit"
             type="number"
             min={1}
             max={10}
@@ -104,11 +109,14 @@ const PaginationControls: FC<Props> = ({
       </div>
 
       <div>
-        <label className="block text-xs uppercase tracking-[0.2em] text-muted-foreground mb-3">
+        <p id="infinite-scroll-label" className="text-xs uppercase tracking-[0.2em] text-muted-foreground mb-3">
           Infinite scroll
-        </label>
+        </p>
         <button
           type="button"
+          role="switch"
+          aria-checked={enableInfiniteScroll}
+          aria-labelledby="infinite-scroll-label"
           disabled={disabled}
           onClick={() => onInfiniteScrollChange(!enableInfiniteScroll)}
           className={`w-full rounded-xl border px-4 py-3 text-left transition-colors ${

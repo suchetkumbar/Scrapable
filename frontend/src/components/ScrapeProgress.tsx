@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { Loader2, X } from "lucide-react";
 import type { FC } from "react";
 
 interface Props {
@@ -8,6 +9,8 @@ interface Props {
   pagesCompleted?: number;
   pagesTarget?: number;
   modeLabel?: string;
+  onCancel?: () => void;
+  cancelling?: boolean;
 }
 
 const DEFAULT_STEPS = ["Fetching", "Parsing", "Structuring", "Finalizing"];
@@ -19,6 +22,8 @@ const ScrapeProgress: FC<Props> = ({
   pagesCompleted,
   pagesTarget,
   modeLabel,
+  onCancel,
+  cancelling = false,
 }) => (
   <motion.div
     initial={{ opacity: 0, height: 0 }}
@@ -26,7 +31,7 @@ const ScrapeProgress: FC<Props> = ({
     exit={{ opacity: 0, height: 0 }}
     className="w-full max-w-2xl mx-auto mt-6"
   >
-    <div className="glass rounded-xl p-5">
+    <div className="glass rounded-xl p-5" role="status" aria-live="polite">
       <div className="flex flex-wrap justify-between gap-3 text-sm mb-3">
         <div>
           <span className="text-muted-foreground">{stage}</span>
@@ -38,9 +43,29 @@ const ScrapeProgress: FC<Props> = ({
             </p>
           )}
         </div>
-        <span className="text-primary font-mono">{progress}%</span>
+        <div className="flex items-center gap-3">
+          <span className="text-primary font-mono">{progress}%</span>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={cancelling}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:border-destructive/60 transition-colors disabled:opacity-50"
+            >
+              {cancelling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+              {cancelling ? "Cancelling" : "Cancel"}
+            </button>
+          )}
+        </div>
       </div>
-      <div className="h-2 bg-secondary rounded-full overflow-hidden">
+      <div
+        className="h-2 bg-secondary rounded-full overflow-hidden"
+        role="progressbar"
+        aria-label="Scrape progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+      >
         <motion.div
           className="h-full bg-gradient-to-r from-primary to-glow-blue rounded-full"
           initial={{ width: 0 }}

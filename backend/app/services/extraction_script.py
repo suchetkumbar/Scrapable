@@ -184,6 +184,20 @@ EXTRACTION_SCRIPT = """
     });
   };
 
+  // "Next" only counts as pagination when it reads like a pager control, not
+  // "Next article" / "Next episode" style content navigation.
+  const isNextControl = (element, text) => {
+    if (/(^|\\s)next(\\s|$)/i.test(element.getAttribute("rel") || "")) return true;
+    if (/^(next|next page|next »|next ›|next →|older|older posts|older entries|>|>>|›|»|→)$/i.test(text)) {
+      return true;
+    }
+    return (
+      text.length <= 24 &&
+      /^(next|older)\\b/i.test(text) &&
+      !/\\b(article|post|story|chapter|video|episode|lesson|item|song|track)\\b/i.test(text)
+    );
+  };
+
   const paginationScopes = new Set([
     ...document.querySelectorAll(
       "nav, [role='navigation'], [class*='pagination'], [class*='pager'], [aria-label*='pagination' i]"
@@ -201,7 +215,7 @@ EXTRACTION_SCRIPT = """
 
       if (!text) return;
 
-      if (/^(next|next page|older|older posts|>|>>|›|»)$/i.test(text) || /\\bnext\\b/i.test(text)) {
+      if (isNextControl(element, text)) {
         addPaginationCandidate(element, "next");
         return;
       }

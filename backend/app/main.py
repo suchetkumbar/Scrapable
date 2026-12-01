@@ -1,32 +1,68 @@
-from fastapi import FastAPI
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.app.api.router import api_router
-from backend.app.core.config import get_settings
+from backend.app.core.config import Settings, get_settings
+from backend.app.services.runtime import AppServices, build_services
 
-settings = get_settings()
-
-app = FastAPI(
-    title=settings.app_name,
-    version=settings.app_version,
-    description="Local-first API foundation for the Scrapable workspace.",
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.allowed_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.include_router(api_router, prefix=settings.api_prefix)
+logger = logging.getLogger("backend.app")
 
 
-@app.get("/")
-async def root() -> dict[str, str]:
-    return {
-        "service": settings.app_name,
-        "status": "ok",
-        "health": f"{settings.api_prefix}/system/health",
-    }
+def create_app(settings: Settings | None = None, services: AppServices | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    logging.basicConfig(
+        level=settings.log_level.upper(),
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.services = services or build_services(settings)
+        if settings.allow_private_networks:
+            logger.warning("SCRAPABLE_ALLOW_PRIVATE_NETWORKS is enabled; do not use this in production.")
+        try:
+            yield
+        finally:
+            app.state.services.shutdown()
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        description="Render, classify and paginate web pages with a headless browser.",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=500, content={"detail": "An unexpected server error occurred."})
+
+    app.include_router(api_router, prefix=settings.api_prefix)
+
+    @app.get("/", include_in_schema=False)
+    def root() -> dict[str, str]:
+        return {
+            "service": settings.app_name,
+            "status": "ok",
+            "health": f"{settings.api_prefix}/system/health",
+            "docs": "/docs",
+        }
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,7 @@
+<!doctype html>
+<html><head><title>Beacon page</title></head><body>
+<p>This page tries to call an internal host from JavaScript once it loads.</p>
+<script>
+  fetch("http://localhost:" + location.port + "/internal-beacon").catch(() => {});
+</script>
+</body></html>

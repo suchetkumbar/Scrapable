@@ -1,4 +1,4 @@
-import { useState, type FC, type KeyboardEvent } from "react";
+import { useState, type FC, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { Search, Globe, Loader2 } from "lucide-react";
 
@@ -25,16 +25,16 @@ const GlowInput: FC<Props> = ({
   const submit = () => {
     if (!v.trim() || loading) return;
     let url = v.trim();
-    if (!url.startsWith("http")) url = "https://" + url;
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
     try {
-      new URL(url);
-      onSubmit(url);
+      const parsed = new URL(url);
+      if (!parsed.hostname.includes(".")) throw new Error("Hostname has no domain suffix");
+      onSubmit(parsed.href);
     } catch {
       onInvalid?.(v.trim());
     }
   };
 
-  const onKey = (e: KeyboardEvent) => e.key === "Enter" && submit();
 
   return (
     <motion.div
@@ -43,15 +43,24 @@ const GlowInput: FC<Props> = ({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6 }}
     >
-      <div className="glass-strong rounded-2xl flex items-center gap-3 px-5 py-4">
-        <Globe className="w-5 h-5 text-primary shrink-0" />
+      <form
+        className="glass-strong rounded-2xl flex items-center gap-3 px-5 py-4"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <Globe className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
         <input
           type="text"
+          inputMode="url"
+          autoComplete="url"
+          spellCheck={false}
+          aria-label="URL to scrape"
           value={v}
           onChange={(e) => setV(e.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onKeyDown={onKey}
           placeholder={placeholder}
           className="flex-1 bg-transparent outline-none text-foreground placeholder:text-muted-foreground text-lg"
           disabled={loading}
@@ -59,14 +68,14 @@ const GlowInput: FC<Props> = ({
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
-          onClick={submit}
+          type="submit"
           disabled={loading || !v.trim()}
           className="bg-primary text-primary-foreground px-5 py-2.5 rounded-xl font-medium text-sm disabled:opacity-40 flex items-center gap-2"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
           {loading ? loadingLabel : buttonLabel}
         </motion.button>
-      </div>
+      </form>
     </motion.div>
   );
 };

@@ -1,70 +1,72 @@
-import logging
+from math import ceil
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, HTTPException, Response, status
 
-from backend.app.core.config import Settings, get_settings
-from backend.app.schemas.scrape import (
-    ScrapeJobStatusResponse,
-    ScrapeRequest,
-    ScrapeResponse,
-)
-from backend.app.services.scrape_jobs import job_manager
-from backend.app.services.scraper import (
-    BlockedAccessError,
-    PageFetchError,
-    PlaywrightUnavailableError,
-    RobotsBlockedError,
-    ScrapeTimeoutError,
-    scrape_page,
-)
+from backend.app.api.deps import ClientIdDep, ServicesDep
+from backend.app.schemas.scrape import ScrapeJobStatusResponse, ScrapeRequest
+from backend.app.services.scrape_jobs import JobCapacityError, JobNotFoundError
+from backend.app.services.url_safety import UnsafeUrlError
 
 router = APIRouter(prefix="/scrape", tags=["scrape"])
-logger = logging.getLogger(__name__)
 
-
-@router.post("", response_model=ScrapeResponse)
-async def scrape_target(
-    request: ScrapeRequest,
-    settings: Settings = Depends(get_settings),
-) -> ScrapeResponse:
-    try:
-        return await run_in_threadpool(
-            scrape_page,
-            request,
-            settings.playwright_browser,
-        )
-    except RobotsBlockedError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ScrapeTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=str(exc)) from exc
-    except PlaywrightUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except BlockedAccessError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    except PageFetchError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("Unexpected scrape failure for %s", request.url)
-        detail = str(exc).strip() or exc.__class__.__name__
-        raise HTTPException(status_code=500, detail=f"Unexpected scrape failure: {detail}") from exc
+JOB_NOT_FOUND = "Scrape job was not found."
 
 
 @router.post(
     "/jobs",
     response_model=ScrapeJobStatusResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    responses={400: {"description": "Unsafe or invalid URL"}, 429: {"description": "Rate limited"}},
 )
-async def create_scrape_job(
+def create_scrape_job(
     request: ScrapeRequest,
-    settings: Settings = Depends(get_settings),
+    response: Response,
+    services: ServicesDep,
+    client_id: ClientIdDep,
 ) -> ScrapeJobStatusResponse:
-    return job_manager.create_job(request, settings.playwright_browser)
+    try:
+        services.scraper_deps.guard.validate(str(request.url))
+    except UnsafeUrlError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    retry_after = services.job_rate_limiter.hit(client_id)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many scrape requests. Please slow down.",
+            headers={"Retry-After": str(max(ceil(retry_after), 1))},
+        )
+
+    try:
+        job = services.jobs.create_job(request, client_id)
+    except JobCapacityError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": "30"},
+        ) from exc
+
+    response.headers["Location"] = f"{services.settings.api_prefix}/scrape/jobs/{job.job_id}"
+    return job
 
 
 @router.get("/jobs/{job_id}", response_model=ScrapeJobStatusResponse)
-async def get_scrape_job(job_id: str) -> ScrapeJobStatusResponse:
+def get_scrape_job(
+    job_id: str,
+    services: ServicesDep,
+) -> ScrapeJobStatusResponse:
     try:
-        return job_manager.get_job(job_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Scrape job was not found.") from exc
+        return services.jobs.get_job(job_id)
+    except JobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND) from exc
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=ScrapeJobStatusResponse)
+def cancel_scrape_job(
+    job_id: str,
+    services: ServicesDep,
+) -> ScrapeJobStatusResponse:
+    try:
+        return services.jobs.cancel_job(job_id)
+    except JobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND) from exc

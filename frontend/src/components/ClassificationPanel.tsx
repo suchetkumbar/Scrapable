@@ -21,7 +21,7 @@ const ClassificationPanel: FC<Props> = ({ classification }) => {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs text-primary">
             <Sparkles className="h-3.5 w-3.5" />
-            Phase 3 categorization
+            Site classification
           </div>
           <p className="text-xs uppercase tracking-[0.24em] text-muted-foreground mt-4">
             Detected website type

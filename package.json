@@ -1,21 +1,31 @@
 {
   "name": "scrapable-workspace",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "workspaces": [
     "frontend"
   ],
   "scripts": {
-    "dev": "concurrently -k -n frontend,backend -c magenta,cyan \"npm run dev --workspace frontend\" \"powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-backend.ps1\"",
+    "dev": "concurrently -k -n frontend,backend -c magenta,cyan \"npm run dev --workspace frontend\" \"node scripts/dev-backend.mjs\"",
     "dev:frontend": "npm run dev --workspace frontend",
-    "dev:backend": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-backend.ps1",
+    "dev:backend": "node scripts/dev-backend.mjs",
     "build": "npm run build --workspace frontend",
-    "test": "npm run test --workspace frontend",
-    "lint": "npm run lint --workspace frontend",
-    "setup:backend": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/setup-backend.ps1",
-    "setup:playwright": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/install-playwright.ps1"
+    "test": "npm run test:frontend && npm run test:backend",
+    "test:frontend": "npm run test --workspace frontend",
+    "test:backend": "node scripts/backend.mjs test",
+    "lint": "npm run lint:frontend && npm run lint:backend",
+    "lint:frontend": "npm run lint --workspace frontend",
+    "lint:backend": "node scripts/backend.mjs lint",
+    "format": "node scripts/backend.mjs format",
+    "typecheck": "npm run typecheck --workspace frontend && node scripts/backend.mjs typecheck",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "setup:backend": "node scripts/setup-backend.mjs",
+    "setup:playwright": "node scripts/install-playwright.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

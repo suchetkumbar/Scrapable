@@ -1,37 +1,27 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+
 import App from "@/App";
+import { healthPayload, json, mockApi } from "./fixtures";
 
 describe("App", () => {
-  it("renders the Phase 4 pagination view", () => {
-    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          service: "Scrapable API",
-          status: "ok",
-          version: "0.1.0",
-          api_prefix: "/api",
-          timestamp: new Date().toISOString(),
-          allowed_origins: ["http://127.0.0.1:5173"],
-          playwright: {
-            browser: "chromium",
-            executable_path: "C:/playwright/chromium.exe",
-            installed: true,
-          },
-        }),
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      )
-    );
+  it("renders the home page and reports backend health", async () => {
+    mockApi({ "GET /system/health": () => json(healthPayload) });
 
     render(<App />);
 
     expect(screen.getByRole("heading", { name: /^scrapable$/i })).toBeInTheDocument();
-    expect(screen.getByText(/phase 4 pagination control system/i)).toBeInTheDocument();
-    fetchSpy.mockRestore();
+    expect(screen.getByLabelText(/url to scrape/i)).toBeInTheDocument();
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
+    expect(screen.getByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText(/phase \d/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the backend as offline when health fails", async () => {
+    mockApi({ "GET /system/health": () => json({ detail: "down" }, 503) });
+
+    render(<App />);
+
+    expect(await screen.findByText("Offline", undefined, { timeout: 3000 })).toBeInTheDocument();
   });
 });

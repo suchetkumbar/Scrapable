@@ -1,37 +1,46 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Callable
-from urllib.parse import urldefrag
+import contextlib
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urldefrag, urljoin
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page
+from playwright.sync_api import Page, Route, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from playwright.sync_api import sync_playwright
 
 from backend.app.schemas.scrape import (
     PaginationCandidate,
+    PaginationMode,
     PaginationPageSummary,
     PaginationReport,
     RobotsReport,
-    ScrapeRequest,
-    ScrapeResponse,
     ScrapedImage,
     ScrapedLink,
     ScrapedMeta,
     ScrapedTable,
+    ScrapeRequest,
+    ScrapeResponse,
 )
 from backend.app.services.categorizer import classify_scrape
 from backend.app.services.extraction_script import EXTRACTION_SCRIPT
 from backend.app.services.playwright_runtime import inspect_playwright
-from backend.app.services.robots import RobotsCheckResult, check_robots_allowed
+from backend.app.services.robots import RobotsChecker, RobotsCheckResult
+from backend.app.services.url_safety import UnsafeUrlError, UrlGuard
 
 ProgressCallback = Callable[[str, int, int, int], None]
+
+# Extraction reads these from the DOM, so their bytes never need to be downloaded.
+SKIPPED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
 
 
 @dataclass
 class ScraperError(Exception):
+    """Base class for failures whose message is safe to show to end users."""
+
     message: str
 
     def __str__(self) -> str:
@@ -61,6 +70,25 @@ class PlaywrightUnavailableError(ScraperError):
     pass
 
 
+class UnsafeTargetError(ScraperError):
+    pass
+
+
+class ScrapeCancelledError(ScraperError):
+    pass
+
+
+@dataclass
+class ScraperDeps:
+    """Collaborators the scraper needs; injected so tests can swap them out."""
+
+    browser_name: str
+    user_agent: str
+    guard: UrlGuard
+    robots: RobotsChecker
+    max_crawl_delay_seconds: float = 10.0
+
+
 @dataclass
 class PageSnapshot:
     page_number: int
@@ -83,19 +111,36 @@ class PageSnapshot:
     supports_infinite_scroll: bool
 
 
+@dataclass
+class _NetworkGuardState:
+    blocked_navigation_urls: list[str] = field(default_factory=list)
+
+
+def requested_page_target(pagination_mode: PaginationMode, page_limit: int) -> int:
+    if pagination_mode == "current":
+        return 1
+    if pagination_mode == "next":
+        return 2
+    return max(page_limit, 1)
+
+
 def scrape_page(
     request: ScrapeRequest,
-    browser_name: str,
+    deps: ScraperDeps,
     progress_callback: ProgressCallback | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> ScrapeResponse:
     target_url = _normalize_url(str(request.url))
-    runtime = inspect_playwright(browser_name)
-    if not runtime.installed:
-        raise PlaywrightUnavailableError(
-            runtime.error or "Playwright browser binaries are not installed."
-        )
+    try:
+        deps.guard.validate(target_url)
+    except UnsafeUrlError as exc:
+        raise UnsafeTargetError(str(exc)) from exc
 
-    pages_requested = _requested_page_target(request)
+    runtime = inspect_playwright(deps.browser_name)
+    if not runtime.installed:
+        raise PlaywrightUnavailableError("The scraping browser is not installed on the server.")
+
+    pages_requested = requested_page_target(request.pagination_mode, request.page_limit)
     page_snapshots: list[PageSnapshot] = []
     aggregated_candidates: list[PaginationCandidate] = []
     visited_urls: list[str] = []
@@ -107,26 +152,72 @@ def scrape_page(
     stopped_reason: str | None = None
     first_robots: RobotsCheckResult | None = None
 
+    def checkpoint() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ScrapeCancelledError("The scrape was cancelled.")
+
     def report(stage: str, progress: int, pages_completed: int) -> None:
+        checkpoint()
         if progress_callback is not None:
             progress_callback(stage, max(0, min(progress, 100)), pages_completed, pages_requested)
 
-    report("Preparing pagination scrape job...", 4, 0)
+    report("Preparing scrape...", 4, 0)
 
     browser = None
     context = None
+    guard_state = _NetworkGuardState()
+
+    def guard_route(route: Route) -> None:
+        """Gate every browser request through the URL guard, including each redirect hop.
+
+        Chromium follows redirects internally without re-invoking route handlers, so requests
+        are fetched here with redirects disabled and each Location header is validated before
+        the response is handed back to the browser (which then requests the next hop).
+        """
+        request_ = route.request
+        is_navigation = request_.is_navigation_request()
+
+        def block(url: str) -> None:
+            if is_navigation:
+                guard_state.blocked_navigation_urls.append(url)
+            route.abort("blockedbyclient")
+
+        if not deps.guard.is_allowed(request_.url):
+            block(request_.url)
+            return
+        if request_.resource_type in SKIPPED_RESOURCE_TYPES:
+            route.abort("blockedbyclient")
+            return
+
+        try:
+            response = route.fetch(max_redirects=0, timeout=request.timeout_ms)
+        except PlaywrightError:
+            route.abort("failed")
+            return
+
+        location = response.headers.get("location")
+        if 300 <= response.status < 400 and location:
+            next_hop = urljoin(request_.url, location)
+            if not deps.guard.is_allowed(next_hop):
+                block(next_hop)
+                return
+        route.fulfill(response=response)
 
     try:
         with sync_playwright() as playwright:
-            browser_type = getattr(playwright, browser_name, None)
+            browser_type = getattr(playwright, deps.browser_name, None)
             if browser_type is None:
-                raise PlaywrightUnavailableError(
-                    f"Unsupported Playwright browser '{browser_name}'."
-                )
+                raise PlaywrightUnavailableError(f"Unsupported browser '{deps.browser_name}'.")
 
             report("Launching browser...", 10, 0)
             browser = browser_type.launch(headless=True)
-            context = browser.new_context(viewport={"width": 1440, "height": 960})
+            context = browser.new_context(
+                viewport={"width": 1440, "height": 960},
+                user_agent=deps.user_agent,
+                service_workers="block",
+                accept_downloads=False,
+            )
+            context.route("**/*", guard_route)
             page = context.new_page()
             page.set_default_timeout(request.timeout_ms)
             page.set_default_navigation_timeout(request.timeout_ms)
@@ -137,6 +228,19 @@ def scrape_page(
                     stopped_reason = "Detected a pagination loop, so the scrape stopped safely."
                     break
 
+                if page_number > 1 and first_robots and first_robots.crawl_delay:
+                    delay = min(first_robots.crawl_delay, deps.max_crawl_delay_seconds)
+                    report(
+                        f"Honouring robots.txt crawl delay ({delay:g}s)...",
+                        _page_progress(page_number, pages_requested, 0.02),
+                        page_number - 1,
+                    )
+                    if cancel_event is not None:
+                        cancel_event.wait(delay)
+                    else:
+                        page.wait_for_timeout(delay * 1000)
+                    checkpoint()
+
                 try:
                     snapshot = _capture_snapshot(
                         page=page,
@@ -144,14 +248,18 @@ def scrape_page(
                         url=current_url,
                         page_number=page_number,
                         pages_requested=pages_requested,
+                        deps=deps,
+                        guard_state=guard_state,
                         report=report,
+                        checkpoint=checkpoint,
                     )
-                except RobotsBlockedError as exc:
-                    if page_number == 1:
-                        raise
-                    stopped_reason = str(exc)
-                    break
-                except (BlockedAccessError, PageFetchError, ScrapeTimeoutError) as exc:
+                except (
+                    RobotsBlockedError,
+                    BlockedAccessError,
+                    PageFetchError,
+                    ScrapeTimeoutError,
+                    UnsafeTargetError,
+                ) as exc:
                     if page_number == 1:
                         raise
                     stopped_reason = str(exc)
@@ -165,9 +273,7 @@ def scrape_page(
                 visited_lookup.add(snapshot.final_url)
                 visited_lookup.add(snapshot.url)
                 has_pagination = has_pagination or snapshot.has_pagination
-                supports_infinite_scroll = (
-                    supports_infinite_scroll or snapshot.supports_infinite_scroll
-                )
+                supports_infinite_scroll = supports_infinite_scroll or snapshot.supports_infinite_scroll
                 aggregated_candidates = _merge_pagination_candidates(
                     aggregated_candidates,
                     snapshot.pagination_candidates,
@@ -189,48 +295,33 @@ def scrape_page(
                 if candidate is None or not candidate.href:
                     if snapshot.supports_infinite_scroll:
                         strategy = "infinite_scroll"
-                        stopped_reason = (
-                            "Loaded all available content on the current scrolling surface."
-                        )
+                        stopped_reason = "Loaded all available content on the current scrolling surface."
                     else:
                         stopped_reason = "No further pagination targets were detected."
                     break
 
                 next_url = candidate.href
-                strategy = (
-                    "multi_page_navigation"
-                    if request.pagination_mode == "all"
-                    else "next_navigation"
-                )
+                strategy = "multi_page_navigation" if request.pagination_mode == "all" else "next_navigation"
 
             if not page_snapshots:
                 raise ScrapeTimeoutError("No page content was captured during the scrape.")
 
-    except PlaywrightUnavailableError:
-        raise
-    except BlockedAccessError:
-        raise
-    except PageFetchError:
-        raise
-    except ScrapeTimeoutError:
+    except ScraperError:
         raise
     except (PlaywrightError, OSError) as exc:
         raise PlaywrightUnavailableError(
-            "Playwright could not launch a browser. Confirm 'npm run setup:playwright' completed and restart the backend."
+            "The scraping browser could not be started. "
+            "Check the browser installation and restart the backend."
         ) from exc
     finally:
         if context is not None:
-            try:
+            with contextlib.suppress(Exception):
                 context.close()
-            except Exception:
-                pass
         if browser is not None:
-            try:
+            with contextlib.suppress(Exception):
                 browser.close()
-            except Exception:
-                pass
 
-    report("Aggregating pagination results...", 94, len(page_snapshots))
+    report("Aggregating results...", 94, len(page_snapshots))
     aggregated = _aggregate_snapshots(
         page_snapshots=page_snapshots,
         request=request,
@@ -243,7 +334,7 @@ def scrape_page(
         pages_requested=pages_requested,
         robots=first_robots or page_snapshots[0].robots,
     )
-    report("Pagination scrape complete.", 100, aggregated.pagination.pages_scraped)
+    report("Scrape complete.", 100, aggregated.pagination.pages_scraped)
     return aggregated
 
 
@@ -254,30 +345,50 @@ def _capture_snapshot(
     url: str,
     page_number: int,
     pages_requested: int,
+    deps: ScraperDeps,
+    guard_state: _NetworkGuardState,
     report: Callable[[str, int, int], None],
+    checkpoint: Callable[[], None],
 ) -> PageSnapshot:
+    try:
+        deps.guard.validate(url)
+    except UnsafeUrlError as exc:
+        raise UnsafeTargetError(str(exc)) from exc
+
     report(
         f"Checking robots.txt for page {page_number}...",
         _page_progress(page_number, pages_requested, 0.1),
         page_number - 1,
     )
-    robots = check_robots_allowed(url)
+    robots = deps.robots.check(url)
     if not robots.allowed:
-        raise RobotsBlockedError(
-            message=f"robots.txt disallows scraping for {url}",
-            robots=robots,
+        reason = (
+            "robots.txt could not be fetched, so the site is treated as off-limits"
+            if robots.status.startswith("unreachable")
+            else "robots.txt disallows scraping this page"
         )
+        raise RobotsBlockedError(message=f"{reason}: {url}", robots=robots)
 
     report(
         f"Rendering page {page_number}...",
         _page_progress(page_number, pages_requested, 0.28),
         page_number - 1,
     )
+    guard_state.blocked_navigation_urls.clear()
     try:
         response = page.goto(url, wait_until="domcontentloaded")
         _wait_for_page(page, request)
     except PlaywrightTimeoutError as exc:
         raise ScrapeTimeoutError(f"Timed out while loading {url}.") from exc
+    except PlaywrightError as exc:
+        if guard_state.blocked_navigation_urls:
+            raise UnsafeTargetError(
+                "The page redirected to a private or internal address, so the scrape was stopped."
+            ) from exc
+        raise PageFetchError(
+            message=f"The page could not be loaded: {url}",
+            status_code=502,
+        ) from exc
 
     status_code = response.status if response else None
     if status_code in {401, 403, 429}:
@@ -297,7 +408,7 @@ def _capture_snapshot(
             _page_progress(page_number, pages_requested, 0.46),
             page_number - 1,
         )
-        _expand_infinite_scroll(page, request)
+        _expand_infinite_scroll(page, request, checkpoint)
 
     report(
         f"Extracting page {page_number}...",
@@ -316,9 +427,7 @@ def _capture_snapshot(
     tables = _normalize_tables(raw_result.get("tables", []))
     meta = _normalize_meta(raw_result.get("meta", []), robots, status_code)
     pagination_info = raw_result.get("pagination", {})
-    pagination_candidates = _normalize_pagination_candidates(
-        pagination_info.get("candidates", [])
-    )
+    pagination_candidates = _normalize_pagination_candidates(pagination_info.get("candidates", []))
 
     return PageSnapshot(
         page_number=page_number,
@@ -441,26 +550,29 @@ def _aggregate_snapshots(
         ),
         classification=classification,
         pagination=pagination,
-        scraped_at=datetime.now(timezone.utc),
+        scraped_at=datetime.now(UTC),
     )
 
 
 def _wait_for_page(page: Page, request: ScrapeRequest) -> None:
-    try:
+    with contextlib.suppress(PlaywrightTimeoutError):
         page.wait_for_load_state("networkidle", timeout=min(request.timeout_ms, 10000))
-    except PlaywrightTimeoutError:
-        pass
 
     if request.render_delay_ms:
         page.wait_for_timeout(request.render_delay_ms)
 
 
-def _expand_infinite_scroll(page: Page, request: ScrapeRequest) -> None:
+def _expand_infinite_scroll(
+    page: Page,
+    request: ScrapeRequest,
+    checkpoint: Callable[[], None],
+) -> None:
     max_rounds = min(max(request.page_limit * 2, 4), 10)
     stable_rounds = 0
     previous_height = 0
 
     for _ in range(max_rounds):
+        checkpoint()
         clicked_more = bool(
             page.evaluate(
                 """
@@ -468,7 +580,9 @@ def _expand_infinite_scroll(page: Page, request: ScrapeRequest) -> None:
                   const terms = ["load more", "show more", "see more", "view more", "more results"];
                   const elements = Array.from(document.querySelectorAll("button, a"));
                   for (const element of elements) {
-                    const label = (element.innerText || element.textContent || element.getAttribute("aria-label") || "")
+                    const label = (
+                      element.innerText || element.textContent || element.getAttribute("aria-label") || ""
+                    )
                       .replace(/\\s+/g, " ")
                       .trim()
                       .toLowerCase();
@@ -496,9 +610,7 @@ def _expand_infinite_scroll(page: Page, request: ScrapeRequest) -> None:
                 "() => Math.max(document.body.scrollHeight || 0, document.documentElement.scrollHeight || 0)"
             )
         )
-        page.evaluate(
-            "() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'auto' })"
-        )
+        page.evaluate("() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'auto' })")
         page.wait_for_timeout(max(350, min(request.render_delay_ms, 1200)))
         new_height = int(
             page.evaluate(
@@ -528,12 +640,12 @@ def _normalize_pagination_candidates(items: list[dict[str, Any]]) -> list[Pagina
         label = _clean_text(item.get("label", ""), 120) or kind.replace("_", " ").title()
         href = _normalize_url(_clean_text(item.get("href", ""))) or None
         selector = _clean_text(item.get("selector", ""), 240) or None
-        page_number = item.get("pageNumber")
-        if not isinstance(page_number, int):
-            try:
-                page_number = int(page_number)
-            except (TypeError, ValueError):
-                page_number = None
+        raw_page_number = item.get("pageNumber")
+        page_number: int | None
+        try:
+            page_number = int(raw_page_number) if raw_page_number is not None else None
+        except (TypeError, ValueError):
+            page_number = None
 
         key = (kind, href or "", label)
         if key in seen:
@@ -618,14 +730,6 @@ def _select_next_candidate(
     return None
 
 
-def _requested_page_target(request: ScrapeRequest) -> int:
-    if request.pagination_mode == "current":
-        return 1
-    if request.pagination_mode == "next":
-        return 2
-    return max(request.page_limit, 1)
-
-
 def _page_progress(page_number: int, pages_requested: int, page_fraction: float) -> int:
     total_pages = max(pages_requested, 1)
     base = 10 + ((page_number - 1) / total_pages) * 78
@@ -664,12 +768,8 @@ def _combine_raw_results(page_snapshots: list[PageSnapshot]) -> dict[str, Any]:
     return {
         "title": page_snapshots[0].title,
         "description": page_snapshots[0].description,
-        "headings": _aggregate_text_lists(
-            [snapshot.headings for snapshot in page_snapshots], 240, 2
-        ),
-        "paragraphs": _aggregate_text_lists(
-            [snapshot.paragraphs for snapshot in page_snapshots], 240, 30
-        ),
+        "headings": _aggregate_text_lists([snapshot.headings for snapshot in page_snapshots], 240, 2),
+        "paragraphs": _aggregate_text_lists([snapshot.paragraphs for snapshot in page_snapshots], 240, 30),
         "links": [
             {"href": link.href, "text": link.text}
             for link in _aggregate_links([snapshot.links for snapshot in page_snapshots], 240)

@@ -1,8 +1,15 @@
 import os
 import platform
+from dataclasses import dataclass
 from pathlib import Path
 
-from backend.app.schemas.system import PlaywrightRuntime
+
+@dataclass(frozen=True)
+class PlaywrightRuntime:
+    browser: str
+    executable_path: str | None
+    installed: bool
+    error: str | None = None
 
 
 def inspect_playwright(browser_name: str) -> PlaywrightRuntime:

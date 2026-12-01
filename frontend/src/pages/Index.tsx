@@ -25,15 +25,15 @@ import StatsBar from "@/components/StatsBar";
 import ViewToggle, { type View } from "@/components/ViewToggle";
 import { useBackendHealth } from "@/hooks/use-backend-health";
 import { useScrapeJob } from "@/hooks/use-scrape-job";
-import { apiBaseUrl } from "@/lib/config";
 import {
+  cancelScrapeJob,
   getScrapeJob,
   type PaginationMode,
   type ScrapeJobStatus,
   type ScrapeResult,
 } from "@/lib/scrape";
 
-const PHASE_FOUR_STEPS = [
+const SCRAPE_STEPS = [
   "Queue job",
   "Check robots",
   "Render page",
@@ -53,6 +53,8 @@ const getHostname = (value: string) => {
 
 const delay = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
+class ScrapeCancelled extends Error {}
+
 const Index = () => {
   const [result, setResult] = useState<ScrapeResult | null>(null);
   const [progress, setProgress] = useState(0);
@@ -64,6 +66,7 @@ const Index = () => {
   const [pageLimit, setPageLimit] = useState(3);
   const [enableInfiniteScroll, setEnableInfiniteScroll] = useState(true);
   const [jobStatus, setJobStatus] = useState<ScrapeJobStatus | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   const activeScrapeRef = useRef(false);
   const activeJobIdRef = useRef<string | null>(null);
@@ -76,10 +79,13 @@ const Index = () => {
       ? "Connected"
       : "Offline";
 
+  // Leaving the page cancels the server-side job so it stops using a browser slot.
   useEffect(() => {
     return () => {
+      const jobId = activeJobIdRef.current;
       activeJobIdRef.current = null;
       activeScrapeRef.current = false;
+      if (jobId) void cancelScrapeJob(jobId).catch(() => undefined);
     };
   }, []);
 
@@ -110,13 +116,17 @@ const Index = () => {
       }
 
       if (status.state === "failed") {
-        throw new Error(status.error || "Pagination scrape failed unexpectedly.");
+        throw new Error(status.error || "The scrape failed unexpectedly.");
+      }
+
+      if (status.state === "cancelled") {
+        throw new ScrapeCancelled();
       }
 
       await delay(POLL_INTERVAL_MS);
     }
 
-    throw new Error("Pagination scrape was interrupted before completion.");
+    throw new ScrapeCancelled();
   };
 
   const handleScrape = async (url: string) => {
@@ -130,7 +140,7 @@ const Index = () => {
     setJobStatus(null);
     setView("cards");
     setProgress(2);
-    setStage("Submitting pagination scrape job...");
+    setStage("Submitting scrape job...");
 
     try {
       const job = await startJobMutation.mutateAsync({
@@ -150,6 +160,12 @@ const Index = () => {
         } from ${getHostname(scraped.finalUrl)}.`,
       });
     } catch (error) {
+      if (error instanceof ScrapeCancelled) {
+        toast.info("Scrape cancelled");
+        setProgress(0);
+        setStage("");
+        return;
+      }
       const message =
         error instanceof Error ? error.message : "Scraping failed unexpectedly.";
       setErrorMessage(message);
@@ -166,12 +182,31 @@ const Index = () => {
     }
   };
 
+  const handleCancel = async () => {
+    const jobId = activeJobIdRef.current;
+    if (!jobId || isCancelling) return;
+
+    setIsCancelling(true);
+    setStage("Cancelling scrape...");
+    try {
+      const status = await cancelScrapeJob(jobId);
+      syncJobStatus(status);
+    } catch (error) {
+      toast.error("Could not cancel the scrape", {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background bg-mesh relative overflow-hidden">
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
         <img
           src={heroBg}
           alt=""
+          aria-hidden="true"
           className="absolute inset-0 w-full h-full object-cover opacity-15"
         />
         <div className="absolute top-20 left-10 w-80 h-80 bg-primary/10 rounded-full blur-3xl" />
@@ -187,7 +222,7 @@ const Index = () => {
           >
             <div className="inline-flex items-center gap-2 glass rounded-full px-4 py-1.5 text-xs text-muted-foreground mb-6">
               <Sparkles className="w-3.5 h-3.5 text-primary" />
-              Phase 4 pagination control system
+              Render · Classify · Paginate
             </div>
             <h1 className="text-4xl md:text-6xl font-bold mb-4">Scrapable</h1>
             <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
@@ -209,15 +244,10 @@ const Index = () => {
               <span className="text-foreground font-medium">{backendLabel}</span>
             </div>
             <div className="glass rounded-full px-4 py-2 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-primary" />
-              <span className="text-muted-foreground">API</span>
-              <span className="text-foreground font-mono">{apiBaseUrl}</span>
-            </div>
-            <div className="glass rounded-full px-4 py-2 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-primary" />
               <span className="text-muted-foreground">Browser</span>
               <span className="text-foreground font-medium">
-                {healthQuery.data?.playwright.installed ? "Ready" : "Check setup"}
+                {healthQuery.data?.browser.installed ? "Ready" : "Check setup"}
               </span>
             </div>
           </motion.div>
@@ -254,7 +284,9 @@ const Index = () => {
               <ScrapeProgress
                 progress={progress}
                 stage={stage}
-                steps={PHASE_FOUR_STEPS}
+                steps={SCRAPE_STEPS}
+                onCancel={jobStatus ? handleCancel : undefined}
+                cancelling={isCancelling}
                 pagesCompleted={jobStatus?.pagesCompleted ?? 0}
                 pagesTarget={jobStatus?.pagesTarget ?? (paginationMode === "current" ? 1 : paginationMode === "next" ? 2 : pageLimit)}
                 modeLabel={formatModeLabel(jobStatus?.mode ?? paginationMode)}

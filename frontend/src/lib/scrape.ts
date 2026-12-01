@@ -1,6 +1,9 @@
 import { apiRequest } from "@/lib/api/client";
 
 export type PaginationMode = "current" | "next" | "all";
+export type ScrapeJobState = "queued" | "running" | "completed" | "failed" | "cancelled";
+
+export const TERMINAL_JOB_STATES: ReadonlySet<ScrapeJobState> = new Set(["completed", "failed", "cancelled"]);
 
 export interface ScrapedImage {
   src: string;
@@ -109,7 +112,7 @@ export interface StartScrapeJobInput {
 
 export interface ScrapeJobStatus {
   jobId: string;
-  state: "queued" | "running" | "completed" | "failed";
+  state: ScrapeJobState;
   progress: number;
   stage: string;
   mode: PaginationMode;
@@ -181,7 +184,7 @@ interface ScrapeApiResponse {
 
 interface ScrapeJobApiResponse {
   job_id: string;
-  state: "queued" | "running" | "completed" | "failed";
+  state: ScrapeJobState;
   progress: number;
   stage: string;
   mode: PaginationMode;
@@ -191,18 +194,6 @@ interface ScrapeJobApiResponse {
   result?: ScrapeApiResponse | null;
   created_at: string;
   updated_at: string;
-}
-
-export async function scrapeUrl(url: string): Promise<ScrapeResult> {
-  const response = await apiRequest<ScrapeApiResponse>("/scrape", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ url }),
-  });
-
-  return mapScrapeResponse(response);
 }
 
 export async function startScrapeJob(
@@ -225,7 +216,14 @@ export async function startScrapeJob(
 }
 
 export async function getScrapeJob(jobId: string): Promise<ScrapeJobStatus> {
-  const response = await apiRequest<ScrapeJobApiResponse>(`/scrape/jobs/${jobId}`);
+  const response = await apiRequest<ScrapeJobApiResponse>(`/scrape/jobs/${encodeURIComponent(jobId)}`);
+  return mapScrapeJobResponse(response);
+}
+
+export async function cancelScrapeJob(jobId: string): Promise<ScrapeJobStatus> {
+  const response = await apiRequest<ScrapeJobApiResponse>(`/scrape/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: "POST",
+  });
   return mapScrapeJobResponse(response);
 }
 

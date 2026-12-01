@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import type { FC } from "react";
 import type { ScrapeResult } from "@/lib/scrape";
-import { ExternalLink, Image, Type, Link2 } from "lucide-react";
+import { AlignLeft, ExternalLink, Image, Type } from "lucide-react";
 
 interface Props {
   data: ScrapeResult;
@@ -11,8 +11,8 @@ const ResultCards: FC<Props> = ({ data }) => {
   const cards = [
     { icon: Type, label: "Headings", count: data.headings.length, items: data.headings },
     { icon: ExternalLink, label: "Links", count: data.links.length, items: data.links.map((l) => l.text) },
-    { icon: Image, label: "Images", count: data.images.length, items: data.images.map((i) => i.alt) },
-    { icon: Link2, label: "Paragraphs", count: data.paragraphs.length, items: data.paragraphs },
+    { icon: Image, label: "Images", count: data.images.length, items: data.images.map((i) => i.alt || i.src) },
+    { icon: AlignLeft, label: "Paragraphs", count: data.paragraphs.length, items: data.paragraphs },
   ];
 
   return (

@@ -16,10 +16,12 @@ const views: { id: View; icon: typeof LayoutGrid; label: string }[] = [
 ];
 
 const ViewToggle: FC<Props> = ({ active, onChange }) => (
-  <div className="glass rounded-xl p-1 flex gap-1">
+  <div className="glass rounded-xl p-1 flex gap-1" role="group" aria-label="Result view">
     {views.map((v) => (
       <button
         key={v.id}
+        type="button"
+        aria-pressed={active === v.id}
         onClick={() => onChange(v.id)}
         className="relative px-4 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors"
       >

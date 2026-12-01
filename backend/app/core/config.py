@@ -6,6 +6,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 "
+    "ScrapableBot/0.2"
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -16,11 +22,13 @@ class Settings(BaseSettings):
         ),
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_name: str = "Scrapable API"
-    app_version: str = "0.1.0"
+    app_version: str = "0.2.0"
     api_prefix: str = "/api"
+    log_level: str = Field(default="INFO", alias="SCRAPABLE_LOG_LEVEL")
     backend_host: str = Field(default="127.0.0.1", alias="SCRAPABLE_BACKEND_HOST")
     backend_port: int = Field(default=8000, alias="SCRAPABLE_BACKEND_PORT")
     allowed_origins_raw: str = Field(
@@ -32,13 +40,36 @@ class Settings(BaseSettings):
         alias="SCRAPABLE_PLAYWRIGHT_BROWSER",
     )
 
+    # Identity the scraper presents to target sites and robots.txt.
+    user_agent: str = Field(default=DEFAULT_USER_AGENT, alias="SCRAPABLE_USER_AGENT")
+    robots_user_agent: str = Field(default="ScrapableBot", alias="SCRAPABLE_ROBOTS_USER_AGENT")
+    robots_cache_ttl_seconds: int = Field(default=600, ge=0, alias="SCRAPABLE_ROBOTS_CACHE_TTL")
+    max_crawl_delay_seconds: float = Field(default=10.0, ge=0, alias="SCRAPABLE_MAX_CRAWL_DELAY")
+
+    # Network safety. Only enable private networks for local development and tests.
+    allow_private_networks: bool = Field(
+        default=False,
+        alias="SCRAPABLE_ALLOW_PRIVATE_NETWORKS",
+    )
+
+    # Job capacity and abuse protection.
+    max_concurrent_jobs: int = Field(default=2, ge=1, le=16, alias="SCRAPABLE_MAX_CONCURRENT_JOBS")
+    max_pending_jobs: int = Field(default=20, ge=1, alias="SCRAPABLE_MAX_PENDING_JOBS")
+    max_active_jobs_per_client: int = Field(
+        default=2,
+        ge=1,
+        alias="SCRAPABLE_MAX_ACTIVE_JOBS_PER_CLIENT",
+    )
+    job_rate_limit_per_minute: int = Field(
+        default=20,
+        ge=1,
+        alias="SCRAPABLE_JOB_RATE_LIMIT_PER_MINUTE",
+    )
+    job_retention_seconds: int = Field(default=3600, ge=60, alias="SCRAPABLE_JOB_RETENTION")
+
     @property
     def allowed_origins(self) -> list[str]:
-        return [
-            origin.strip()
-            for origin in self.allowed_origins_raw.split(",")
-            if origin.strip()
-        ]
+        return [origin.strip() for origin in self.allowed_origins_raw.split(",") if origin.strip()]
 
 
 @lru_cache

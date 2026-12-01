@@ -3,13 +3,16 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl
 
+PaginationMode = Literal["current", "next", "all"]
+JobState = Literal["queued", "running", "completed", "failed", "cancelled"]
+
 
 class ScrapeRequest(BaseModel):
     url: HttpUrl
     timeout_ms: int = Field(default=30000, ge=5000, le=120000)
     render_delay_ms: int = Field(default=1200, ge=0, le=10000)
     max_items: int = Field(default=80, ge=10, le=250)
-    pagination_mode: Literal["current", "next", "all"] = "current"
+    pagination_mode: PaginationMode = "current"
     page_limit: int = Field(default=3, ge=1, le=10)
     enable_infinite_scroll: bool = True
 
@@ -80,7 +83,7 @@ class PaginationPageSummary(BaseModel):
 
 
 class PaginationReport(BaseModel):
-    mode: Literal["current", "next", "all"]
+    mode: PaginationMode
     strategy: str
     page_limit: int
     pages_requested: int
@@ -114,10 +117,10 @@ class ScrapeResponse(BaseModel):
 
 class ScrapeJobStatusResponse(BaseModel):
     job_id: str
-    state: Literal["queued", "running", "completed", "failed"]
+    state: JobState
     progress: int = Field(ge=0, le=100)
     stage: str
-    mode: Literal["current", "next", "all"]
+    mode: PaginationMode
     pages_completed: int = Field(ge=0)
     pages_target: int = Field(ge=1)
     error: str | None = None

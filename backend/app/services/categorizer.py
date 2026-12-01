@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from math import exp
-import re
 from typing import Any
 
 from backend.app.schemas.scrape import (
@@ -179,7 +179,18 @@ CATEGORY_DEFINITIONS = (
     CategoryDefinition(
         key="academic_assignment",
         label="Academic or assignment portal",
-        url_patterns=("course", "courses", "assignment", "assignments", "lesson", "lessons", "problem", "problems", "quiz", "learn"),
+        url_patterns=(
+            "course",
+            "courses",
+            "assignment",
+            "assignments",
+            "lesson",
+            "lessons",
+            "problem",
+            "problems",
+            "quiz",
+            "learn",
+        ),
         schema_types=("course", "learningresource", "quiz"),
         strong_phrases={
             "learning objectives": 2.4,
@@ -231,7 +242,18 @@ CATEGORY_DEFINITIONS = (
     CategoryDefinition(
         key="social_platform",
         label="Social platform",
-        url_patterns=("feed", "profile", "profiles", "post", "posts", "status", "community", "forum", "forums", "messages"),
+        url_patterns=(
+            "feed",
+            "profile",
+            "profiles",
+            "post",
+            "posts",
+            "status",
+            "community",
+            "forum",
+            "forums",
+            "messages",
+        ),
         schema_types=("profilepage", "socialmediapost", "discussionforumpost"),
         strong_phrases={
             "sign in to continue": 2.2,
@@ -324,9 +346,7 @@ def _general_report(
         confidence=0.52,
         heuristic_score=0,
         semantic_score=0,
-        rationale=[
-            "No dominant structural or semantic signals matched a specialized website category."
-        ],
+        rationale=["No dominant structural or semantic signals matched a specialized website category."],
         alternatives=_build_alternatives(
             scores=scores,
             probabilities=probabilities or _score_probabilities(scores),
@@ -390,8 +410,7 @@ def _build_features(
         time_count=_safe_int(counts.get("timeCount")),
         price_mention_count=_safe_int(counts.get("priceMentionCount")),
         has_apply_link=any(
-            "apply" in _normalize_text(link.text) or "apply" in _normalize_text(link.href)
-            for link in links
+            "apply" in _normalize_text(link.text) or "apply" in _normalize_text(link.href) for link in links
         ),
     )
 
@@ -404,9 +423,7 @@ def _score_category(
     heuristic_score = 0.0
     semantic_score = 0.0
 
-    matched_url_patterns = [
-        pattern for pattern in definition.url_patterns if pattern in features.url_text
-    ]
+    matched_url_patterns = [pattern for pattern in definition.url_patterns if pattern in features.url_text]
     if matched_url_patterns:
         contribution = min(2.8, 1.2 + (len(matched_url_patterns) - 1) * 0.45)
         heuristic_score += contribution
@@ -418,9 +435,7 @@ def _score_category(
         )
 
     matched_schema_types = sorted(
-        schema_type
-        for schema_type in features.schema_types
-        if schema_type in definition.schema_types
+        schema_type for schema_type in features.schema_types if schema_type in definition.schema_types
     )
     if matched_schema_types:
         contribution = min(3.3, 2.4 + (len(matched_schema_types) - 1) * 0.35)
@@ -529,14 +544,13 @@ def _structural_reasons(
                 )
             )
 
-    if category_key == "video_platform":
-        if features.video_embed_count >= 1:
-            reasons.append(
-                (
-                    min(3.2, 2.5 + features.video_embed_count * 0.2),
-                    f"Detected {features.video_embed_count} embedded video surfaces.",
-                )
+    if category_key == "video_platform" and features.video_embed_count >= 1:
+        reasons.append(
+            (
+                min(3.2, 2.5 + features.video_embed_count * 0.2),
+                f"Detected {features.video_embed_count} embedded video surfaces.",
             )
+        )
 
     if category_key == "job_portal":
         if features.has_apply_link:
@@ -573,14 +587,13 @@ def _structural_reasons(
         if features.table_count >= 1:
             reasons.append((0.4, "Detected reference-style tabular content."))
 
-    if category_key == "social_platform":
-        if features.link_count >= 20 and features.form_count >= 1:
-            reasons.append(
-                (
-                    1.2,
-                    "Detected interactive feed-style structure with many links and input surfaces.",
-                )
+    if category_key == "social_platform" and features.link_count >= 20 and features.form_count >= 1:
+        reasons.append(
+            (
+                1.2,
+                "Detected interactive feed-style structure with many links and input surfaces.",
             )
+        )
 
     return reasons
 
@@ -590,10 +603,7 @@ def _score_probabilities(scores: list[CategoryScore]) -> dict[str, float]:
         return {}
 
     max_score = max(score.combined_score for score in scores)
-    scaled = {
-        score.definition.key: exp((score.combined_score - max_score) / 1.9)
-        for score in scores
-    }
+    scaled = {score.definition.key: exp((score.combined_score - max_score) / 1.9) for score in scores}
     total = sum(scaled.values()) or 1.0
     return {key: round(value / total, 4) for key, value in scaled.items()}
 
