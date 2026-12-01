@@ -10,15 +10,21 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when the API says the session is gone, so the app can send people back to sign in. */
+export const UNAUTHORIZED_EVENT = "scrapable:unauthorized";
+
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   let response: Response;
 
   try {
     response = await fetch(`${apiBaseUrl}${normalizedPath}`, {
+      credentials: "include",
       ...init,
       headers: {
         Accept: "application/json",
+        // Required on cookie-authenticated writes; it blocks cross-site request forgery.
+        "X-Requested-With": "scrapable",
         ...init?.headers,
       },
     });
@@ -31,6 +37,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !normalizedPath.startsWith("/auth/")) {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
     throw new ApiError(await readErrorDetail(response), response.status);
   }
 

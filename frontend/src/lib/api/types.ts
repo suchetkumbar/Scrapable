@@ -22,6 +22,12 @@ export type MonitorInput = Schemas["MonitorInput"];
 export type Monitor = Schemas["MonitorResponse"];
 export type MonitorRun = Schemas["MonitorRunResponse"];
 export type MonitorRunDiff = Schemas["RunDiffResponse"];
+export type User = Schemas["UserResponse"];
+export type Me = Schemas["MeResponse"];
+export type AuthProviders = Schemas["AuthProviders"];
+export type ApiKey = Schemas["ApiKeyResponse"];
+export type ApiKeyCreated = Schemas["ApiKeyCreatedResponse"];
+export type Usage = Schemas["UsageResponse"];
 
 export type ScrapedLink = Schemas["ScrapedLink"];
 export type ScrapedImage = Schemas["ScrapedImage"];

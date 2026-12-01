@@ -8,14 +8,14 @@ from backend.app.main import create_app
 from backend.app.services.runtime import build_services
 from backend.app.services.url_safety import UrlGuard
 from backend.app.services.worker import ScrapeWorker
-from tests.helpers import blocking_scrape, instant_scrape, wait_for_state
+from tests.helpers import AuthedClient, blocking_scrape, instant_scrape, wait_for_state
 
 
 def fake_resolver(host: str) -> list[str]:
     return {"example.com": ["93.184.216.34"], "evil.example": ["10.0.0.1"]}.get(host, [])
 
 
-def make_client(settings: Settings, scrape_fn=instant_scrape) -> TestClient:
+def make_client(settings: Settings, scrape_fn=instant_scrape) -> AuthedClient:
     services = build_services(settings)
     services.guard = UrlGuard(resolver=fake_resolver)
     services.worker = ScrapeWorker(
@@ -24,7 +24,7 @@ def make_client(settings: Settings, scrape_fn=instant_scrape) -> TestClient:
         deps_factory=lambda: None,  # type: ignore[arg-type,return-value]
         on_change=services.events.notify_threadsafe,
     )
-    return TestClient(create_app(settings, services))
+    return AuthedClient(create_app(settings, services))
 
 
 @pytest.fixture

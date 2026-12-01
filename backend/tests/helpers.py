@@ -7,6 +7,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from fastapi.testclient import TestClient
+
 from backend.app.db.database import Database
 from backend.app.repositories import jobs as job_repo
 from backend.app.schemas.scrape import ScrapeJobStatusResponse, ScrapeRequest, ScrapeResponse
@@ -54,3 +56,22 @@ def wait_for_state(
             return status
         time.sleep(0.05)
     raise AssertionError(f"job {job_id} stayed {status.state if status else 'missing'}")
+
+
+class AuthedClient(TestClient):
+    """A TestClient that signs up a user on entry, like a browser with a session cookie."""
+
+    user_id: str
+    email: str = "tester@example.com"
+    password: str = "correct horse battery staple"
+
+    def __enter__(self) -> AuthedClient:
+        super().__enter__()
+        credentials = {"email": self.email, "password": self.password}
+        response = self.post("/api/auth/register", json=credentials)
+        if response.status_code == 409:  # Same database as an earlier client: sign in instead.
+            response = self.post("/api/auth/login", json=credentials)
+        assert response.status_code in {200, 201}, response.text
+        self.user_id = response.json()["user"]["id"]
+        self.headers["X-Requested-With"] = "scrapable"
+        return self

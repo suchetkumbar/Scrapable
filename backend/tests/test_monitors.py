@@ -22,7 +22,7 @@ from backend.app.services.runtime import build_services
 from backend.app.services.url_safety import UrlGuard
 from backend.app.services.worker import ScrapeWorker
 from tests.factories import make_response
-from tests.helpers import wait_for_state
+from tests.helpers import AuthedClient, wait_for_state
 
 COLUMNS = [
     DatasetColumn(key="title", label="Title"),
@@ -91,7 +91,7 @@ def env(settings: Settings, site: FakeSite):
         on_change=services.events.notify_threadsafe,
         notifier_factory=lambda: notifier,
     )
-    with TestClient(create_app(settings, services)) as client:
+    with AuthedClient(create_app(settings, services)) as client:
         yield client, settings, notifier
 
 

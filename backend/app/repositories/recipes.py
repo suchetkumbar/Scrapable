@@ -12,13 +12,21 @@ from backend.app.schemas.recipes import RecipeInput, RecipeResponse
 MAX_RECIPES = 500
 
 
-async def list_recipes(session: AsyncSession) -> list[Recipe]:
-    stmt = select(Recipe).order_by(Recipe.updated_at.desc(), Recipe.id).limit(MAX_RECIPES)
+async def list_recipes(session: AsyncSession, *, owner_id: str) -> list[Recipe]:
+    stmt = (
+        select(Recipe)
+        .where(Recipe.owner_id == owner_id)
+        .order_by(Recipe.updated_at.desc(), Recipe.id)
+        .limit(MAX_RECIPES)
+    )
     return list((await session.scalars(stmt)).all())
 
 
-async def get_recipe(session: AsyncSession, recipe_id: str) -> Recipe | None:
-    return await session.get(Recipe, recipe_id)
+async def get_recipe(session: AsyncSession, recipe_id: str, *, owner_id: str | None = None) -> Recipe | None:
+    recipe = await session.get(Recipe, recipe_id)
+    if recipe is not None and owner_id is not None and recipe.owner_id != owner_id:
+        return None
+    return recipe
 
 
 async def create_recipe(session: AsyncSession, data: RecipeInput, *, owner_id: str | None = None) -> Recipe:

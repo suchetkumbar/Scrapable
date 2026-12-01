@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Scrapable API"
-    app_version: str = "0.6.0"
+    app_version: str = "0.7.0"
     api_prefix: str = "/api"
     log_level: str = Field(default="INFO", alias="SCRAPABLE_LOG_LEVEL")
     backend_host: str = Field(default="127.0.0.1", alias="SCRAPABLE_BACKEND_HOST")
@@ -54,12 +54,25 @@ class Settings(BaseSettings):
     robots_cache_ttl_seconds: int = Field(default=600, ge=0, alias="SCRAPABLE_ROBOTS_CACHE_TTL")
     max_crawl_delay_seconds: float = Field(default=10.0, ge=0, alias="SCRAPABLE_MAX_CRAWL_DELAY")
 
+    # Accounts.
+    allow_registration: bool = Field(default=True, alias="SCRAPABLE_ALLOW_REGISTRATION")
+    session_days: int = Field(default=30, ge=1, le=365, alias="SCRAPABLE_SESSION_DAYS")
+    # Set true when the app is served over HTTPS so the session cookie is never sent in clear text.
+    cookie_secure: bool = Field(default=False, alias="SCRAPABLE_COOKIE_SECURE")
+    login_attempts_per_15_minutes: int = Field(default=10, ge=1, alias="SCRAPABLE_LOGIN_ATTEMPTS")
+    github_client_id: str | None = Field(default=None, alias="SCRAPABLE_GITHUB_CLIENT_ID")
+    github_client_secret: SecretStr | None = Field(default=None, alias="SCRAPABLE_GITHUB_CLIENT_SECRET")
+
+    # Per-account quotas.
+    daily_scrape_quota: int = Field(default=500, ge=1, alias="SCRAPABLE_DAILY_SCRAPE_QUOTA")
+    max_recipes_per_user: int = Field(default=200, ge=1, alias="SCRAPABLE_MAX_RECIPES")
+
     # Where people open the app; used for links in notifications.
     public_url: str = Field(default="http://127.0.0.1:5173", alias="SCRAPABLE_PUBLIC_URL")
 
     # Monitors.
     monitor_min_interval_minutes: int = Field(default=5, ge=1, alias="SCRAPABLE_MONITOR_MIN_INTERVAL")
-    max_monitors: int = Field(default=100, ge=1, alias="SCRAPABLE_MAX_MONITORS")
+    max_monitors: int = Field(default=100, ge=1, alias="SCRAPABLE_MAX_MONITORS")  # per account
     monitor_max_failures: int = Field(default=10, ge=1, alias="SCRAPABLE_MONITOR_MAX_FAILURES")
     monitor_results_kept: int = Field(default=50, ge=1, alias="SCRAPABLE_MONITOR_RESULTS_KEPT")
 

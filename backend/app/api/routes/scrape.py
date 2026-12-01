@@ -3,14 +3,17 @@ import contextlib
 import json
 import time
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from math import ceil
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from backend.app.api.deps import ClientIdDep, ServicesDep, SessionDep
+from backend.app.api.deps import ServicesDep, SessionDep, UserDep
+from backend.app.db.base import utcnow
 from backend.app.repositories import jobs as job_repo
 from backend.app.repositories import recipes as recipe_repo
+from backend.app.repositories import users as user_repo
 from backend.app.schemas.scrape import ActiveJobsResponse, ScrapeJobStatusResponse, ScrapeRequest
 from backend.app.services.scraper import requested_page_target
 from backend.app.services.url_safety import UnsafeUrlError
@@ -35,7 +38,7 @@ async def create_scrape_job(
     response: Response,
     services: ServicesDep,
     session: SessionDep,
-    client_id: ClientIdDep,
+    user: UserDep,
 ) -> ScrapeJobStatusResponse:
     try:
         await services.guard.validate_async(str(request.url))
@@ -48,12 +51,12 @@ async def create_scrape_job(
             detail="Send either recipeId or recipe, not both.",
         )
     if request.recipe_id:
-        saved = await recipe_repo.get_recipe(session, request.recipe_id)
+        saved = await recipe_repo.get_recipe(session, request.recipe_id, owner_id=user.id)
         if saved is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe was not found.")
         request = request.model_copy(update={"recipe": recipe_repo.to_spec(saved)})
 
-    retry_after = services.job_rate_limiter.hit(client_id)
+    retry_after = services.job_rate_limiter.hit(user.id)
     if retry_after is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -62,9 +65,17 @@ async def create_scrape_job(
         )
 
     settings = services.settings
+    if not request.preview:
+        used = await user_repo.scrapes_since(session, user.id, utcnow() - timedelta(days=1))
+        if used >= settings.daily_scrape_quota:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"You've used your {settings.daily_scrape_quota} scrapes for the last 24 hours.",
+                headers={"Retry-After": "3600"},
+            )
     if await job_repo.count_active(session) >= settings.max_pending_jobs:
         raise _capacity_error("The scraper is at capacity. Please try again in a minute.")
-    if await job_repo.count_active(session, client_id=client_id) >= settings.max_active_jobs_per_client:
+    if await job_repo.count_active(session, owner_id=user.id) >= settings.max_active_jobs_per_client:
         raise _capacity_error(
             "You already have the maximum number of scrapes running. Wait for one to finish or cancel it."
         )
@@ -72,7 +83,8 @@ async def create_scrape_job(
     job = await job_repo.create_job(
         session,
         request=request,
-        client_id=client_id,
+        client_id=f"{'preview' if request.preview else 'user'}:{user.id}",
+        owner_id=user.id,
         pages_target=requested_page_target(request.pagination_mode, request.page_limit),
     )
     if services.worker is not None:
@@ -83,14 +95,16 @@ async def create_scrape_job(
 
 
 @router.get("/jobs", response_model=ActiveJobsResponse)
-async def list_active_jobs(session: SessionDep) -> ActiveJobsResponse:
-    """Queued and running jobs, newest first."""
-    jobs = await job_repo.list_active(session)
+async def list_active_jobs(session: SessionDep, user: UserDep) -> ActiveJobsResponse:
+    """Your queued and running jobs, newest first."""
+    jobs = await job_repo.list_active(session, owner_id=user.id)
     return ActiveJobsResponse(items=[job_repo.to_status(job) for job in jobs])
 
 
 @router.get("/jobs/{job_id}", response_model=ScrapeJobStatusResponse)
-async def get_scrape_job(job_id: str, session: SessionDep) -> ScrapeJobStatusResponse:
+async def get_scrape_job(job_id: str, session: SessionDep, user: UserDep) -> ScrapeJobStatusResponse:
+    if await job_repo.get_owned_job(session, job_id, user.id) is None:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
     job_status = await job_repo.get_status(session, job_id, include_result=True)
     if job_status is None:
         raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
@@ -99,8 +113,10 @@ async def get_scrape_job(job_id: str, session: SessionDep) -> ScrapeJobStatusRes
 
 @router.post("/jobs/{job_id}/cancel", response_model=ScrapeJobStatusResponse)
 async def cancel_scrape_job(
-    job_id: str, services: ServicesDep, session: SessionDep
+    job_id: str, services: ServicesDep, session: SessionDep, user: UserDep
 ) -> ScrapeJobStatusResponse:
+    if await job_repo.get_owned_job(session, job_id, user.id) is None:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
     job = await job_repo.request_cancel(session, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
@@ -124,10 +140,11 @@ async def cancel_scrape_job(
         404: {"description": "Job not found"},
     },
 )
-async def stream_scrape_job(job_id: str, request: Request, services: ServicesDep) -> StreamingResponse:
-    async with services.db.session() as session:
-        if await job_repo.get_job(session, job_id) is None:
-            raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
+async def stream_scrape_job(
+    job_id: str, request: Request, services: ServicesDep, session: SessionDep, user: UserDep
+) -> StreamingResponse:
+    if await job_repo.get_owned_job(session, job_id, user.id) is None:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
 
     async def events() -> AsyncIterator[str]:
         last_payload: str | None = None

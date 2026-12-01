@@ -9,7 +9,7 @@ describe("App shell", () => {
     mockApi(baseRoutes);
     renderApp("/");
 
-    expect(screen.getByRole("heading", { level: 1, name: "Paste a page address" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Paste a page address" })).toBeInTheDocument();
     expect(screen.getByLabelText("Page address")).toBeInTheDocument();
     expect(await screen.findByLabelText(/Scrapable API: Ready/)).toBeInTheDocument();
     expect(screen.queryByText(/phase \d/i)).not.toBeInTheDocument();

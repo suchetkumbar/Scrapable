@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import threading
 from collections.abc import AsyncIterator, Iterator
 from functools import partial
@@ -89,12 +90,23 @@ async def fixture_deps() -> AsyncIterator[ScraperDeps]:
     await close_scraper_deps(deps)
 
 
+@pytest.fixture(scope="session")
+def migrated_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Run every migration once per test session; each test gets a copy of the result."""
+    path = tmp_path_factory.mktemp("template") / "template.db"
+    upgrade_to_head(f"sqlite+aiosqlite:///{path.as_posix()}")
+    return path
+
+
 @pytest.fixture
-def db_url(tmp_path: Path) -> str:
-    """A fresh SQLite database migrated to head."""
-    url = f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"
-    upgrade_to_head(url)
-    return url
+def db_url(tmp_path: Path, migrated_template: Path) -> str:
+    """A fresh SQLite database at the latest migration."""
+    target = tmp_path / "test.db"
+    for suffix in ("", "-wal", "-shm"):
+        source = Path(f"{migrated_template}{suffix}")
+        if source.exists():
+            shutil.copyfile(source, Path(f"{target}{suffix}"))
+    return f"sqlite+aiosqlite:///{target.as_posix()}"
 
 
 @pytest.fixture

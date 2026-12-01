@@ -36,7 +36,12 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="Render, classify and paginate web pages with a headless browser.",
+        description=(
+            "Render, classify and paginate web pages with a headless browser, extract structured data, "
+            "and monitor pages for changes.\n\n"
+            "**Authentication:** send an API key as `Authorization: Bearer sk_scr_...` "
+            "(create one under Account > API keys). The web app uses a session cookie instead."
+        ),
         lifespan=lifespan,
     )
 
@@ -44,8 +49,8 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Content-Type", "Authorization"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
     )
 
     @app.exception_handler(Exception)

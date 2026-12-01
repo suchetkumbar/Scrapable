@@ -22,6 +22,9 @@ export default defineConfig(({ mode }) => {
           target: backendTarget,
           changeOrigin: true,
         },
+        // The interactive API reference and the schema it loads.
+        "/docs": { target: backendTarget, changeOrigin: true },
+        "/openapi.json": { target: backendTarget, changeOrigin: true },
       },
     },
     plugins: [react()],

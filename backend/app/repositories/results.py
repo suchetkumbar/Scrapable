@@ -38,8 +38,12 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
         raise InvalidCursorError("The cursor is invalid.") from exc
 
 
-def _filtered(query: str | None, category: str | None) -> Select[ScrapeResult]:
-    stmt = select(ScrapeResult).where(ScrapeResult.is_preview.is_(False), ScrapeResult.monitor_id.is_(None))
+def _filtered(owner_id: str, query: str | None, category: str | None) -> Select[ScrapeResult]:
+    stmt = select(ScrapeResult).where(
+        ScrapeResult.owner_id == owner_id,
+        ScrapeResult.is_preview.is_(False),
+        ScrapeResult.monitor_id.is_(None),
+    )
     if query:
         needle = query.strip().lower()
         stmt = stmt.where(
@@ -57,13 +61,14 @@ def _filtered(query: str | None, category: str | None) -> Select[ScrapeResult]:
 async def list_results(
     session: AsyncSession,
     *,
+    owner_id: str,
     query: str | None = None,
     category: str | None = None,
     limit: int = 25,
     cursor: str | None = None,
 ) -> ResultPage:
     """Newest first, with keyset pagination so deep pages stay fast."""
-    base = _filtered(query, category)
+    base = _filtered(owner_id, query, category)
     total = int(await session.scalar(select(func.count()).select_from(base.subquery())) or 0)
 
     stmt = base.order_by(ScrapeResult.created_at.desc(), ScrapeResult.id.desc()).limit(limit + 1)
@@ -82,8 +87,10 @@ async def list_results(
     return ResultPage(items=items, next_cursor=encode_cursor(items[-1]) if has_more else None, total=total)
 
 
-async def category_counts(session: AsyncSession, *, query: str | None = None) -> list[tuple[str, str, int]]:
-    filtered = _filtered(query, None).subquery()
+async def category_counts(
+    session: AsyncSession, *, owner_id: str, query: str | None = None
+) -> list[tuple[str, str, int]]:
+    filtered = _filtered(owner_id, query, None).subquery()
     rows = await session.execute(
         select(filtered.c.category_key, func.max(filtered.c.category_label), func.count())
         .group_by(filtered.c.category_key)
@@ -92,9 +99,11 @@ async def category_counts(session: AsyncSession, *, query: str | None = None) ->
     return [(key, label, int(count)) for key, label, count in rows.all()]
 
 
-async def delete_result(session: AsyncSession, result_id: str) -> bool:
+async def delete_result(session: AsyncSession, result_id: str, *, owner_id: str) -> bool:
     """Delete a result together with the job that produced it."""
-    job_id = await session.scalar(select(ScrapeResult.job_id).where(ScrapeResult.id == result_id))
+    job_id = await session.scalar(
+        select(ScrapeResult.job_id).where(ScrapeResult.id == result_id, ScrapeResult.owner_id == owner_id)
+    )
     if job_id is None:
         return False
     await session.execute(delete(ScrapeResult).where(ScrapeResult.id == result_id))

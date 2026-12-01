@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
+import httpx
+
 from backend.app.core.config import Settings
 from backend.app.db.database import Database
 from backend.app.db.migrate import upgrade_to_head
@@ -23,6 +25,9 @@ class AppServices:
     events: JobEventHub
     job_rate_limiter: SlidingWindowRateLimiter
     notifier: Notifier
+    login_rate_limiter: SlidingWindowRateLimiter
+    login_ip_rate_limiter: SlidingWindowRateLimiter
+    http: httpx.AsyncClient
     worker: ScrapeWorker | None = None
 
     async def start(self) -> None:
@@ -36,6 +41,7 @@ class AppServices:
         if self.worker is not None:
             await asyncio.to_thread(self.worker.stop)
         await self.notifier.aclose()
+        await self.http.aclose()
         await self.db.dispose()
 
 
@@ -51,5 +57,13 @@ def build_services(settings: Settings, *, worker: ScrapeWorker | None = None) ->
         notifier=Notifier(settings, guard),
         events=events,
         job_rate_limiter=SlidingWindowRateLimiter(limit=settings.job_rate_limit_per_minute),
+        # Sign-in attempts: per email and IP, and a looser cap per IP alone.
+        login_rate_limiter=SlidingWindowRateLimiter(
+            limit=settings.login_attempts_per_15_minutes, window_seconds=900
+        ),
+        login_ip_rate_limiter=SlidingWindowRateLimiter(
+            limit=settings.login_attempts_per_15_minutes * 5, window_seconds=900
+        ),
+        http=httpx.AsyncClient(timeout=15.0),
         worker=worker,
     )

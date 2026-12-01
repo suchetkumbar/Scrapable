@@ -53,22 +53,38 @@ class PendingAlert:
 # CRUD -------------------------------------------------------------------------------
 
 
-async def list_monitors(session: AsyncSession) -> list[Monitor]:
-    return list((await session.scalars(select(Monitor).order_by(Monitor.created_at.desc()))).all())
-
-
-async def count_monitors(session: AsyncSession) -> int:
-    return int(await session.scalar(select(func.count()).select_from(Monitor)) or 0)
-
-
-async def get_monitor(session: AsyncSession, monitor_id: str) -> Monitor | None:
-    return await session.scalar(
-        select(Monitor).where(Monitor.id == monitor_id).execution_options(populate_existing=True)
+async def list_monitors(session: AsyncSession, *, owner_id: str) -> list[Monitor]:
+    return list(
+        (
+            await session.scalars(
+                select(Monitor).where(Monitor.owner_id == owner_id).order_by(Monitor.created_at.desc())
+            )
+        ).all()
     )
 
 
-async def create_monitor(session: AsyncSession, data: MonitorInput) -> Monitor:
-    monitor = Monitor(**_columns(data), next_run_at=utcnow() if data.enabled else None)
+async def count_monitors(session: AsyncSession, *, owner_id: str) -> int:
+    return int(
+        await session.scalar(select(func.count()).select_from(Monitor).where(Monitor.owner_id == owner_id))
+        or 0
+    )
+
+
+async def get_monitor(
+    session: AsyncSession, monitor_id: str, *, owner_id: str | None = None
+) -> Monitor | None:
+    monitor = await session.scalar(
+        select(Monitor).where(Monitor.id == monitor_id).execution_options(populate_existing=True)
+    )
+    if monitor is not None and owner_id is not None and monitor.owner_id != owner_id:
+        return None
+    return monitor
+
+
+async def create_monitor(
+    session: AsyncSession, data: MonitorInput, *, owner_id: str | None = None
+) -> Monitor:
+    monitor = Monitor(**_columns(data), owner_id=owner_id, next_run_at=utcnow() if data.enabled else None)
     session.add(monitor)
     await session.commit()
     return monitor

@@ -41,10 +41,11 @@ async def create_job(
     return job
 
 
-async def count_active(session: AsyncSession, *, client_id: str | None = None) -> int:
+async def count_active(session: AsyncSession, *, owner_id: str | None = None) -> int:
+    """Queued and running jobs, for one owner or (without owner_id) across the server."""
     stmt = select(func.count()).select_from(ScrapeJob).where(ScrapeJob.state.in_(ACTIVE_STATES))
-    if client_id is not None:
-        stmt = stmt.where(ScrapeJob.client_id == client_id)
+    if owner_id is not None:
+        stmt = stmt.where(ScrapeJob.owner_id == owner_id, ScrapeJob.client_id.not_like("monitor:%"))
     return int(await session.scalar(stmt) or 0)
 
 
@@ -64,12 +65,17 @@ async def get_job(session: AsyncSession, job_id: str) -> ScrapeJob | None:
     )
 
 
-async def list_active(session: AsyncSession, *, limit: int = 20) -> list[ScrapeJob]:
+async def get_owned_job(session: AsyncSession, job_id: str, owner_id: str) -> ScrapeJob | None:
+    job = await get_job(session, job_id)
+    return job if job is not None and job.owner_id == owner_id else None
+
+
+async def list_active(session: AsyncSession, *, owner_id: str, limit: int = 20) -> list[ScrapeJob]:
     return list(
         (
             await session.scalars(
                 select(ScrapeJob)
-                .where(ScrapeJob.state.in_(ACTIVE_STATES))
+                .where(ScrapeJob.state.in_(ACTIVE_STATES), ScrapeJob.owner_id == owner_id)
                 .order_by(ScrapeJob.created_at.desc())
                 .limit(limit)
                 .execution_options(populate_existing=True)
@@ -78,8 +84,13 @@ async def list_active(session: AsyncSession, *, limit: int = 20) -> list[ScrapeJ
     )
 
 
-async def get_result(session: AsyncSession, result_id: str) -> ScrapeResult | None:
-    return await session.get(ScrapeResult, result_id)
+async def get_result(
+    session: AsyncSession, result_id: str, *, owner_id: str | None = None
+) -> ScrapeResult | None:
+    result = await session.get(ScrapeResult, result_id)
+    if result is not None and owner_id is not None and result.owner_id != owner_id:
+        return None
+    return result
 
 
 async def claim_next(session: AsyncSession, *, worker_id: str, lease_seconds: int) -> ScrapeJob | None:

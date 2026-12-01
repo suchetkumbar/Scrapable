@@ -11,7 +11,7 @@ from tests.factories import make_response
 from tests.test_api import make_client
 
 
-def seed(db_url: str, rows: list[tuple[str, str, str]]) -> list[str]:
+def seed(db_url: str, rows: list[tuple[str, str, str]], owner_id: str) -> list[str]:
     """Insert completed results (title, url, category) with increasing timestamps; returns ids."""
 
     async def run() -> list[str]:
@@ -21,12 +21,20 @@ def seed(db_url: str, rows: list[tuple[str, str, str]]) -> list[str]:
         async with db.session() as session:
             for index, (title, url, category) in enumerate(rows):
                 created = start + timedelta(minutes=index)
-                job = ScrapeJob(client_id="c", url=url, options={}, state="completed", created_at=created)
+                job = ScrapeJob(
+                    client_id="c",
+                    url=url,
+                    options={},
+                    state="completed",
+                    created_at=created,
+                    owner_id=owner_id,
+                )
                 session.add(job)
                 await session.flush()
                 data = make_response(url).model_dump(mode="json")
                 result = ScrapeResult(
                     job_id=job.id,
+                    owner_id=owner_id,
                     url=url,
                     final_url=url,
                     title=title,
@@ -55,7 +63,11 @@ def client(settings: Settings):
 
 
 def test_history_is_newest_first_and_paginates(client: TestClient, settings: Settings) -> None:
-    ids = seed(settings.database_url, [(f"Page {i}", f"https://site{i}.test/", "blog") for i in range(5)])
+    ids = seed(
+        settings.database_url,
+        [(f"Page {i}", f"https://site{i}.test/", "blog") for i in range(5)],
+        client.user_id,
+    )
 
     first = client.get("/api/results", params={"limit": 2}).json()
     assert [item["id"] for item in first["items"]] == [ids[4], ids[3]]
@@ -77,6 +89,7 @@ def test_search_and_category_filters(client: TestClient, settings: Settings) -> 
             ("Python docs", "https://docs.python.org/3/", "documentation"),
             ("100% off_sale", "https://shop.test/sale", "ecommerce"),
         ],
+        client.user_id,
     )
 
     by_title = client.get("/api/results", params={"q": "QUOTES"}).json()
@@ -103,7 +116,9 @@ def test_invalid_cursor(client: TestClient) -> None:
 
 
 def test_delete_removes_result_and_job(client: TestClient, settings: Settings) -> None:
-    (result_id,) = seed(settings.database_url, [("Gone soon", "https://gone.test/", "general")])
+    (result_id,) = seed(
+        settings.database_url, [("Gone soon", "https://gone.test/", "general")], client.user_id
+    )
     job_id = client.get(f"/api/results/{result_id}").json()["jobId"]
 
     assert client.delete(f"/api/results/{result_id}").status_code == 204

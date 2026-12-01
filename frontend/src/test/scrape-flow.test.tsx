@@ -22,7 +22,7 @@ describe("scrape flow", () => {
     });
 
     const { user } = renderApp("/");
-    await user.type(screen.getByLabelText("Page address"), "example.com");
+    await user.type(await screen.findByLabelText("Page address"), "example.com");
     await user.click(screen.getByRole("button", { name: "Scrape" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Example Domain" })).toBeInTheDocument();
@@ -33,18 +33,18 @@ describe("scrape flow", () => {
   it("remembers pagination options between visits", async () => {
     mockApi(baseRoutes);
     const first = renderApp("/");
-    await first.user.click(screen.getByRole("radio", { name: "Follow pages" }));
+    await first.user.click(await screen.findByRole("radio", { name: "Follow pages" }));
     expect(screen.getByLabelText(/Up to/)).toHaveValue(3);
     first.unmount();
 
     renderApp("/");
-    expect(screen.getByRole("radio", { name: "Follow pages" })).toHaveAttribute("data-state", "on");
+    expect(await screen.findByRole("radio", { name: "Follow pages" })).toHaveAttribute("data-state", "on");
   });
 
   it("rejects an invalid address without calling the API", async () => {
     const api = mockApi(baseRoutes);
     const { user } = renderApp("/");
-    await user.type(screen.getByLabelText("Page address"), "not a url");
+    await user.type(await screen.findByLabelText("Page address"), "not a url");
     await user.click(screen.getByRole("button", { name: "Scrape" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a full web address");
@@ -58,7 +58,7 @@ describe("scrape flow", () => {
         json({ detail: "This address points to a private or internal network and cannot be scraped." }, 400),
     });
     const { user } = renderApp("/");
-    await user.type(screen.getByLabelText("Page address"), "intranet.example");
+    await user.type(await screen.findByLabelText("Page address"), "intranet.example");
     await user.click(screen.getByRole("button", { name: "Scrape" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("private or internal network");

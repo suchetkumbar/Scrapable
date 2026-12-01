@@ -161,8 +161,19 @@ export function resultListPayload(items: unknown[] = [summaryPayload()], extra: 
   };
 }
 
-/** Routes every page needs: health, the recent list and the in-progress list. */
+export const userPayload = {
+  id: "user-1",
+  email: "alice@example.com",
+  name: "Alice",
+  hasPassword: true,
+  githubLinked: false,
+  createdAt: "2026-12-01T00:00:00Z",
+};
+
+/** Routes every page needs: who's signed in, health, and the lists on the home page. */
 export const baseRoutes = {
+  "GET /auth/me": () => json({ user: userPayload, auth: "session" }),
+  "GET /auth/providers": () => json({ password: true, registration: true, github: false }),
   "GET /system/health": () => json(healthPayload),
   "GET /results": () => json(resultListPayload([])),
   "GET /scrape/jobs": () => json({ items: [] }),

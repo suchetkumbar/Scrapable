@@ -26,7 +26,7 @@ export function followJob(jobId: string, options: FollowOptions): Promise<Scrape
     const { onStatus, signal } = options;
     if (signal.aborted) return reject(abortError());
 
-    const source = new EventSource(`${apiBaseUrl}${jobEventsPath(jobId)}`);
+    const source = new EventSource(`${apiBaseUrl}${jobEventsPath(jobId)}`, { withCredentials: true });
     let consecutiveErrors = 0;
     let settled = false;
 

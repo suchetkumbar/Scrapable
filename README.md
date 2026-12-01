@@ -10,6 +10,8 @@ follows pagination and infinite scroll, and turns the result into structured dat
   become a recipe in one click.
 - **Embedded data.** schema.org JSON-LD (products, articles, jobs, events) is grouped by type and
   flattened into tables.
+- **Accounts and an API.** Everyone has their own scrapes, recipes and monitors. Sign in with email
+  and password, or with GitHub. Scripts use API keys against the same REST API the app uses.
 - **Monitors.** A page is re-scraped on a schedule and compared with the previous check: rows added,
   removed and changed, with before and after values. Alerts go to a webhook (Slack and Discord
   formatted) or by email.
@@ -50,6 +52,27 @@ follows pagination and infinite scroll, and turns the result into structured dat
   keeps its newest 50.
 - **Typed end to end.** The API speaks camelCase JSON. `npm run api:types` exports the OpenAPI schema
   and generates the frontend's TypeScript types, and `npm run check` fails if they drift.
+
+## Accounts
+
+Sign up at `/signup`. **The first account created on a server takes ownership of any data that
+existed before accounts were added.** After that, each account only ever sees its own data;
+someone else's resources return 404 rather than 403, so their existence isn't revealed.
+
+| Page | What it's for |
+| --- | --- |
+| `/login`, `/signup` | Email and password, plus "Continue with GitHub" when it's configured. |
+| `/account` | Profile, usage against quotas, API keys, password, and account deletion. |
+
+### Using the API
+
+Create a key under **Account > API keys** (it's shown once), then:
+
+```bash
+curl -X POST http://127.0.0.1:5173/api/scrape/jobs   -H "Authorization: Bearer sk_scr_..."   -H "Content-Type: application/json"   -d '{"url": "https://books.toscrape.com/", "paginationMode": "all", "pageLimit": 2}'
+```
+
+The interactive reference is at `/docs`. Choose **Authorize** there and paste a key to try requests.
 
 ## Using the app
 
@@ -147,7 +170,15 @@ automatically if Chromium is not installed.
 Scrape requests accept `recipeId` (a saved recipe, copied into the job so later edits don't change
 past results) or an inline `recipe`, plus `detectLists` and `preview` (a test run kept out of
 history and deleted after a day). Every result has a `datasets` array.
-| `GET` | `/api/system/health` | Service status, browser availability and capacity. |
+| `GET` | `/api/system/health` | Service status, browser availability and capacity (no sign-in needed). |
+| `POST` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout` | Session sign-up, sign-in and sign-out (sets an HttpOnly cookie). |
+| `GET` | `/api/auth/me`, `/api/auth/providers` | The signed-in account; which sign-in methods are available. |
+| `PATCH` `DELETE` | `/api/account` | Update the profile; delete the account and all of its data. |
+| `POST` | `/api/account/password` | Change the password (signs out other sessions). |
+| `GET` `POST` `DELETE` | `/api/account/api-keys` | List, create (browser sessions only) and revoke API keys. |
+| `GET` | `/api/account/usage` | Usage against the account's quotas. |
+
+Every other endpoint needs a session cookie or an API key.
 
 ## Safety model
 
@@ -163,6 +194,15 @@ Scrapable fetches arbitrary URLs on behalf of users, so the backend treats every
   honoured between pages (capped by `SCRAPABLE_MAX_CRAWL_DELAY`).
 - **Capacity:** each worker runs at most `SCRAPABLE_MAX_CONCURRENT_JOBS` scrapes at once. There are caps
   on queued jobs and on active jobs per client, plus a per-client rate limit on job creation.
+- **Accounts:** passwords are hashed with scrypt. Session tokens and API keys are random 256-bit
+  secrets, and only their SHA-256 is stored, so a copy of the database can't be used to sign in.
+  Cookies are HttpOnly and SameSite=Lax (and Secure with `SCRAPABLE_COOKIE_SECURE=true`).
+  Cookie-authenticated writes must send `X-Requested-With: scrapable`, which blocks cross-site
+  request forgery. Sign-in attempts are throttled, wrong-password and unknown-email errors are
+  identical (and take the same time), and a password change signs out every other session. API keys
+  can't create more keys.
+- **Quotas:** each account has a daily scrape quota (monitor checks and recipe tests don't count)
+  and caps on recipes and monitors. Rate limits and concurrent-scrape limits apply per account.
 - **Alerts can't be aimed inward.** Webhook addresses go through the same network guard as scrape
   targets, both when saved and when sent, and redirects aren't followed.
 - **Failing monitors back off.** You get one alert after three failed checks in a row, and the

@@ -122,7 +122,7 @@ describe("recipes", () => {
     });
     const { user } = renderApp("/recipes/new");
 
-    await user.type(screen.getByLabelText("Name"), "Books");
+    await user.type(await screen.findByLabelText("Name"), "Books");
     await user.type(screen.getByLabelText("Item selector"), "article.product_pod");
     await user.type(screen.getByLabelText("Name of field 1"), "Title");
     await user.type(screen.getByLabelText("Selector for Title"), "h3 a");
@@ -185,7 +185,7 @@ describe("scrape form recipes", () => {
     });
     const { user } = renderApp("/");
 
-    await user.type(screen.getByLabelText("Page address"), "www.example.com/quotes");
+    await user.type(await screen.findByLabelText("Page address"), "www.example.com/quotes");
     await user.click(await screen.findByRole("button", { name: 'Use your "Quotes" recipe for this site' }));
     expect(screen.getByLabelText("Extract with")).toHaveValue("recipe-1");
 

@@ -136,7 +136,7 @@ describe("monitors", () => {
       "POST /monitors": () => json({ detail: "Webhook address refused: private network" }, 400),
     });
     const { user } = renderApp("/monitors/new");
-    await user.type(screen.getByLabelText("Page address"), "example.com");
+    await user.type(await screen.findByLabelText("Page address"), "example.com");
     await user.click(screen.getByRole("button", { name: "Create monitor" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Webhook address refused");
   });

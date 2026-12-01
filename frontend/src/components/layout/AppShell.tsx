@@ -3,6 +3,8 @@ import { useTheme } from "next-themes";
 import { Link, NavLink, Outlet } from "react-router-dom";
 
 import { BackendStatus } from "@/components/layout/BackendStatus";
+import { UserMenu } from "@/components/layout/UserMenu";
+import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 
 const navLink = ({ isActive }: { isActive: boolean }) =>
@@ -12,6 +14,7 @@ const navLink = ({ isActive }: { isActive: boolean }) =>
   );
 
 export function AppShell() {
+  const { user } = useAuth();
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -26,6 +29,7 @@ export function AppShell() {
             <span className="mark">Scrapable</span>
           </Link>
           {/* On small screens the nav gets its own row under the logo. */}
+          {user && (
           <nav
             aria-label="Main"
             className="order-last -mt-1 flex w-full min-w-0 items-center gap-5 overflow-x-auto sm:order-none sm:mt-0 sm:w-auto"
@@ -43,9 +47,11 @@ export function AppShell() {
               Monitors
             </NavLink>
           </nav>
+          )}
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <BackendStatus />
             <ThemeToggle />
+            {user && <UserMenu user={user} />}
           </div>
         </div>
       </header>
