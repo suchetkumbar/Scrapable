@@ -4,8 +4,35 @@ Scrapable renders any public web page in a real headless browser, classifies wha
 follows pagination and infinite scroll, and turns the result into structured data.
 
 - `frontend/` - React + Vite + Tailwind single-page app
-- `backend/` - FastAPI service that drives Playwright (Chromium)
+- `backend/` - FastAPI API, a Playwright scrape worker, SQLAlchemy models and Alembic migrations
+- `shared/` - the OpenAPI contract the frontend's TypeScript types are generated from
 - `scripts/` - cross-platform Node helpers used by the npm scripts
+
+## Architecture
+
+```
+ Browser ──HTTP──▶ FastAPI ──insert job──▶ Database (jobs + results) ◀──claim / progress── Scrape worker
+    ▲                 │                         ▲                                            │
+    └──SSE progress───┘◀──────── re-reads ──────┘                       Playwright (one browser,
+                                                                        one context per scrape)
+```
+
+- **The database is the queue.** `POST /api/scrape/jobs` inserts a row. Workers claim the oldest queued
+  job with a conditional `UPDATE`, so several workers never take the same job.
+- **Leases make work crash-safe.** A running job's lease is renewed by a heartbeat. If a worker dies,
+  the lease expires and the job is queued again; after `SCRAPABLE_JOB_MAX_ATTEMPTS` it fails. A
+  graceful shutdown puts running jobs straight back in the queue.
+- **The worker has its own event loop.** By default it runs in a background thread of the API process.
+  It can also run as a separate process (`npm run dev:worker` with `SCRAPABLE_RUN_WORKER=false`), and
+  nothing else changes. A separate loop also lets Playwright run under `uvicorn --reload` on Windows.
+- **One browser, many contexts.** A single Chromium instance is reused. Each scrape gets an isolated
+  context. The browser is relaunched if it crashes and recycled every `SCRAPABLE_BROWSER_RECYCLE_AFTER`
+  scrapes.
+- **Live progress over Server-Sent Events.** `GET /api/scrape/jobs/{id}/events` streams status
+  updates. An in-process worker wakes the stream instantly; otherwise it re-reads the database every
+  second. The frontend falls back to polling if the stream fails.
+- **Typed end to end.** The API speaks camelCase JSON. `npm run api:types` exports the OpenAPI schema
+  and generates the frontend's TypeScript types, and `npm run check` fails if they drift.
 
 ## Prerequisites
 
@@ -46,6 +73,18 @@ npm run dev
 | `npm test` | Vitest (frontend) + pytest (backend) |
 | `npm run test:backend -- -m "not browser"` | Backend tests without launching Chromium |
 | `npm run format` | Auto-fix and format backend code |
+| `npm run api:types` | Regenerate `shared/openapi.json` and the frontend API types |
+| `npm run db:migrate` | Apply database migrations (also done automatically at startup) |
+| `npm run dev:worker` | Run a scrape worker as its own process |
+
+### Changing the database schema
+
+1. Edit the models in `backend/app/db/models.py`.
+2. Generate a migration:
+   `backend/.venv/Scripts/python -m alembic -c backend/alembic.ini revision --autogenerate -m "describe it"`
+   (`backend/.venv/bin/python` on macOS/Linux).
+3. Review the file in `backend/migrations/versions/`. `test_migrations_match_models` fails if the
+   models and migrations disagree.
 
 Backend browser tests run against a local fixture site in `backend/tests/fixtures/site` and are skipped
 automatically if Chromium is not installed.
@@ -55,8 +94,10 @@ automatically if Chromium is not installed.
 | Method | Path | Description |
 | --- | --- | --- |
 | `POST` | `/api/scrape/jobs` | Queue a scrape. Returns `202` with the job and a `Location` header. |
-| `GET` | `/api/scrape/jobs/{id}` | Job status, progress and, when complete, the result. |
+| `GET` | `/api/scrape/jobs/{id}` | Job status and progress, including the result once complete. |
 | `POST` | `/api/scrape/jobs/{id}/cancel` | Cancel a queued or running job. |
+| `GET` | `/api/scrape/jobs/{id}/events` | Server-Sent Events: `status` events, then `end`. |
+| `GET` | `/api/results/{id}` | A stored result (stays available after the job finishes). |
 | `GET` | `/api/system/health` | Service status, browser availability and capacity. |
 
 ## Safety model
@@ -71,8 +112,8 @@ Scrapable fetches arbitrary URLs on behalf of users, so the backend treats every
 - **robots.txt (RFC 9309):** rules are evaluated for the `ScrapableBot` token. 4xx means allowed;
   429, 5xx and network failures mean disallowed. Results are cached per origin, and `Crawl-delay` is
   honoured between pages (capped by `SCRAPABLE_MAX_CRAWL_DELAY`).
-- **Capacity:** a fixed worker pool (`SCRAPABLE_MAX_CONCURRENT_JOBS`) runs the browsers. There are caps on
-  queued jobs and on active jobs per client, plus a per-client rate limit on job creation.
+- **Capacity:** each worker runs at most `SCRAPABLE_MAX_CONCURRENT_JOBS` scrapes at once. There are caps
+  on queued jobs and on active jobs per client, plus a per-client rate limit on job creation.
 - **Errors:** only messages written for users are returned. Unexpected failures are logged
   server-side and reported with a short reference id.
 

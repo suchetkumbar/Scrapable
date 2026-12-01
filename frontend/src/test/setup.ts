@@ -20,3 +20,6 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => {},
   }),
 });
+
+// jsdom does not implement scrolling; animations call it.
+window.scrollTo = () => {};

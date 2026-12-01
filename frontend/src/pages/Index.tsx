@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   AlertTriangle,
@@ -24,24 +24,10 @@ import ScrapeProgress from "@/components/ScrapeProgress";
 import StatsBar from "@/components/StatsBar";
 import ViewToggle, { type View } from "@/components/ViewToggle";
 import { useBackendHealth } from "@/hooks/use-backend-health";
-import { useScrapeJob } from "@/hooks/use-scrape-job";
-import {
-  cancelScrapeJob,
-  getScrapeJob,
-  type PaginationMode,
-  type ScrapeJobStatus,
-  type ScrapeResult,
-} from "@/lib/scrape";
+import { useScrapeRunner } from "@/hooks/use-scrape-runner";
+import type { PaginationMode } from "@/lib/scrape";
 
-const SCRAPE_STEPS = [
-  "Queue job",
-  "Check robots",
-  "Render page",
-  "Paginate",
-  "Aggregate",
-];
-
-const POLL_INTERVAL_MS = 850;
+const SCRAPE_STEPS = ["Queue job", "Check robots", "Render page", "Paginate", "Aggregate"];
 
 const getHostname = (value: string) => {
   try {
@@ -51,27 +37,19 @@ const getHostname = (value: string) => {
   }
 };
 
-const delay = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
-
-class ScrapeCancelled extends Error {}
-
 const Index = () => {
-  const [result, setResult] = useState<ScrapeResult | null>(null);
-  const [progress, setProgress] = useState(0);
-  const [stage, setStage] = useState("");
   const [view, setView] = useState<View>("cards");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isScraping, setIsScraping] = useState(false);
+  const [invalidUrl, setInvalidUrl] = useState(false);
   const [paginationMode, setPaginationMode] = useState<PaginationMode>("current");
   const [pageLimit, setPageLimit] = useState(3);
   const [enableInfiniteScroll, setEnableInfiniteScroll] = useState(true);
-  const [jobStatus, setJobStatus] = useState<ScrapeJobStatus | null>(null);
-  const [isCancelling, setIsCancelling] = useState(false);
 
-  const activeScrapeRef = useRef(false);
-  const activeJobIdRef = useRef<string | null>(null);
   const healthQuery = useBackendHealth();
-  const startJobMutation = useScrapeJob();
+  const runner = useScrapeRunner();
+  const { status: jobStatus, result, isRunning: isScraping, isCancelling } = runner;
+  const errorMessage = invalidUrl ? "Enter a valid absolute URL to begin scraping." : runner.error;
+  const progress = jobStatus?.progress ?? (isScraping ? 2 : 0);
+  const stage = jobStatus?.stage ?? "Submitting scrape job...";
 
   const backendLabel = healthQuery.isPending
     ? "Checking"
@@ -79,125 +57,33 @@ const Index = () => {
       ? "Connected"
       : "Offline";
 
-  // Leaving the page cancels the server-side job so it stops using a browser slot.
-  useEffect(() => {
-    return () => {
-      const jobId = activeJobIdRef.current;
-      activeJobIdRef.current = null;
-      activeScrapeRef.current = false;
-      if (jobId) void cancelScrapeJob(jobId).catch(() => undefined);
-    };
-  }, []);
-
-  const syncJobStatus = (status: ScrapeJobStatus) => {
-    setJobStatus(status);
-    setProgress(status.progress);
-    setStage(status.stage);
-  };
-
   const handleInvalidUrl = () => {
-    setErrorMessage("Enter a valid absolute URL to begin scraping.");
+    setInvalidUrl(true);
     toast.error("Invalid URL", {
       description: "Enter a valid absolute URL such as https://example.com.",
     });
   };
 
-  const pollUntilComplete = async (jobId: string): Promise<ScrapeResult> => {
-    while (activeJobIdRef.current === jobId) {
-      const status = await getScrapeJob(jobId);
-      syncJobStatus(status);
-
-      if (status.state === "completed" && status.result) {
-        return status.result;
-      }
-
-      if (status.state === "completed") {
-        throw new Error("Scrape completed without a result payload.");
-      }
-
-      if (status.state === "failed") {
-        throw new Error(status.error || "The scrape failed unexpectedly.");
-      }
-
-      if (status.state === "cancelled") {
-        throw new ScrapeCancelled();
-      }
-
-      await delay(POLL_INTERVAL_MS);
-    }
-
-    throw new ScrapeCancelled();
-  };
-
   const handleScrape = async (url: string) => {
-    if (activeScrapeRef.current) return;
-
-    activeScrapeRef.current = true;
-    activeJobIdRef.current = null;
-    setIsScraping(true);
-    setErrorMessage(null);
-    setResult(null);
-    setJobStatus(null);
+    setInvalidUrl(false);
     setView("cards");
-    setProgress(2);
-    setStage("Submitting scrape job...");
+    const outcome = await runner.start({ url, paginationMode, pageLimit, enableInfiniteScroll });
 
-    try {
-      const job = await startJobMutation.mutateAsync({
-        url,
-        paginationMode,
-        pageLimit,
-        enableInfiniteScroll,
-      });
-      activeJobIdRef.current = job.jobId;
-      syncJobStatus(job);
-
-      const scraped = await pollUntilComplete(job.jobId);
-      setResult(scraped);
+    if (outcome.kind === "completed") {
+      const pages = outcome.result.pagination.pagesScraped;
       toast.success("Scrape complete", {
-        description: `Scraped ${scraped.pagination.pagesScraped} page${
-          scraped.pagination.pagesScraped === 1 ? "" : "s"
-        } from ${getHostname(scraped.finalUrl)}.`,
+        description: `Scraped ${pages} page${pages === 1 ? "" : "s"} from ${getHostname(outcome.result.finalUrl)}.`,
       });
-    } catch (error) {
-      if (error instanceof ScrapeCancelled) {
-        toast.info("Scrape cancelled");
-        setProgress(0);
-        setStage("");
-        return;
-      }
-      const message =
-        error instanceof Error ? error.message : "Scraping failed unexpectedly.";
-      setErrorMessage(message);
-      toast.error("Scrape failed", {
-        description: message,
-      });
-      setProgress(0);
-      setStage("");
-    } finally {
-      activeScrapeRef.current = false;
-      activeJobIdRef.current = null;
-      setIsScraping(false);
-      startJobMutation.reset();
+    } else if (outcome.kind === "cancelled") {
+      toast.info("Scrape cancelled");
+    } else if (outcome.kind === "failed") {
+      toast.error("Scrape failed", { description: outcome.message });
     }
   };
 
   const handleCancel = async () => {
-    const jobId = activeJobIdRef.current;
-    if (!jobId || isCancelling) return;
-
-    setIsCancelling(true);
-    setStage("Cancelling scrape...");
-    try {
-      const status = await cancelScrapeJob(jobId);
-      syncJobStatus(status);
-    } catch (error) {
-      toast.error("Could not cancel the scrape", {
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setIsCancelling(false);
-    }
+    const problem = await runner.cancel();
+    if (problem) toast.error("Could not cancel the scrape", { description: problem });
   };
 
   return (

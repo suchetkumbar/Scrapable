@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Scrapable API"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     api_prefix: str = "/api"
     log_level: str = Field(default="INFO", alias="SCRAPABLE_LOG_LEVEL")
     backend_host: str = Field(default="127.0.0.1", alias="SCRAPABLE_BACKEND_HOST")
@@ -39,6 +39,14 @@ class Settings(BaseSettings):
         default="chromium",
         alias="SCRAPABLE_PLAYWRIGHT_BROWSER",
     )
+
+    database_url: str = Field(
+        default=f"sqlite+aiosqlite:///{(ROOT_DIR / 'backend' / 'data' / 'scrapable.db').as_posix()}",
+        alias="SCRAPABLE_DATABASE_URL",
+    )
+    auto_migrate: bool = Field(default=True, alias="SCRAPABLE_AUTO_MIGRATE")
+    # Run the scrape worker inside the API process. Disable when running workers separately.
+    run_worker: bool = Field(default=True, alias="SCRAPABLE_RUN_WORKER")
 
     # Identity the scraper presents to target sites and robots.txt.
     user_agent: str = Field(default=DEFAULT_USER_AGENT, alias="SCRAPABLE_USER_AGENT")
@@ -65,7 +73,9 @@ class Settings(BaseSettings):
         ge=1,
         alias="SCRAPABLE_JOB_RATE_LIMIT_PER_MINUTE",
     )
-    job_retention_seconds: int = Field(default=3600, ge=60, alias="SCRAPABLE_JOB_RETENTION")
+    job_lease_seconds: int = Field(default=120, ge=10, alias="SCRAPABLE_JOB_LEASE_SECONDS")
+    job_max_attempts: int = Field(default=3, ge=1, alias="SCRAPABLE_JOB_MAX_ATTEMPTS")
+    browser_recycle_after: int = Field(default=200, ge=1, alias="SCRAPABLE_BROWSER_RECYCLE_AFTER")
 
     @property
     def allowed_origins(self) -> list[str]:

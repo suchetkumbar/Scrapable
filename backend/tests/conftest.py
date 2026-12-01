@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -9,10 +9,14 @@ from typing import ClassVar
 
 import pytest
 
+from backend.app.core.config import Settings
+from backend.app.db.migrate import upgrade_to_head
+from backend.app.services.browser_pool import BrowserPool
 from backend.app.services.playwright_runtime import inspect_playwright
 from backend.app.services.robots import RobotsChecker
 from backend.app.services.scraper import ScraperDeps
 from backend.app.services.url_safety import UrlGuard
+from backend.app.services.worker import close_scraper_deps
 
 SITE_DIR = Path(__file__).parent / "fixtures" / "site"
 
@@ -67,14 +71,40 @@ def site_url() -> Iterator[str]:
 
 
 @pytest.fixture
-def fixture_deps() -> ScraperDeps:
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+async def fixture_deps() -> AsyncIterator[ScraperDeps]:
     guard = HostBlockingGuard(blocked_hosts={"localhost"})
-    return ScraperDeps(
-        browser_name="chromium",
+    deps = ScraperDeps(
+        browsers=BrowserPool("chromium"),
         user_agent="ScrapableTest/1.0",
         guard=guard,
         robots=RobotsChecker(guard=guard, user_agent="ScrapableTest/1.0", robots_user_agent="ScrapableBot"),
         max_crawl_delay_seconds=0,
+    )
+    yield deps
+    await close_scraper_deps(deps)
+
+
+@pytest.fixture
+def db_url(tmp_path: Path) -> str:
+    """A fresh SQLite database migrated to head."""
+    url = f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"
+    upgrade_to_head(url)
+    return url
+
+
+@pytest.fixture
+def settings(db_url: str) -> Settings:
+    return Settings(
+        database_url=db_url,
+        auto_migrate=False,
+        run_worker=False,
+        max_concurrent_jobs=2,
+        job_lease_seconds=30,
     )
 
 

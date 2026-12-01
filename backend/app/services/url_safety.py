@@ -7,6 +7,7 @@ unless private networks are explicitly allowed for local development.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
 import threading
@@ -76,6 +77,28 @@ class UrlGuard:
         if problem:
             raise UnsafeUrlError(problem)
         return url
+
+    async def validate_async(self, url: str) -> str:
+        """Like validate(), but resolves DNS off the event loop when the verdict is not cached."""
+        if self.allow_private or self._cached_verdict(url) is not None:
+            return self.validate(url)
+        return await asyncio.to_thread(self.validate, url)
+
+    async def is_allowed_async(self, url: str) -> bool:
+        try:
+            await self.validate_async(url)
+        except UnsafeUrlError:
+            return False
+        return True
+
+    def _cached_verdict(self, url: str) -> tuple[float, str | None] | None:
+        try:
+            host = (urlsplit(url).hostname or "").strip().rstrip(".").lower()
+        except ValueError:
+            return None
+        with self._lock:
+            cached = self._cache.get(host)
+        return cached if cached and cached[0] > time.monotonic() else None
 
     def is_allowed(self, url: str) -> bool:
         try:

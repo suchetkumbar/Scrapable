@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import threading
+import asyncio
 import time
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
@@ -10,7 +10,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from backend.app.services.url_safety import UnsafeUrlError, UrlGuard
+from backend.app.services.url_safety import UrlGuard
 
 MAX_REDIRECTS = 5
 MAX_ROBOTS_BYTES = 500 * 1024  # RFC 9309 asks parsers to handle at least 500 KiB.
@@ -74,6 +74,8 @@ def policy_from_response(robots_url: str, status_code: int | None, body: str) ->
 
 
 class RobotsChecker:
+    """Fetches and caches robots.txt per origin. Concurrent checks for one origin share a fetch."""
+
     def __init__(
         self,
         *,
@@ -81,7 +83,7 @@ class RobotsChecker:
         user_agent: str,
         robots_user_agent: str,
         cache_ttl_seconds: float = 600.0,
-        client: httpx.Client | None = None,
+        client: httpx.AsyncClient | None = None,
     ) -> None:
         self._guard = guard
         self._user_agent = user_agent
@@ -89,44 +91,61 @@ class RobotsChecker:
         self._cache_ttl = cache_ttl_seconds
         self._client = client
         self._cache: dict[str, tuple[float, RobotsPolicy]] = {}
-        self._lock = threading.Lock()
+        self._inflight: dict[str, asyncio.Future[RobotsPolicy]] = {}
 
-    def check(self, target_url: str) -> RobotsCheckResult:
-        policy = self._policy_for(target_url)
+    async def check(self, target_url: str) -> RobotsCheckResult:
+        policy = await self._policy_for(target_url)
         return policy.evaluate(target_url, self._robots_user_agent)
 
     def clear(self) -> None:
-        with self._lock:
-            self._cache.clear()
+        self._cache.clear()
 
-    def _policy_for(self, target_url: str) -> RobotsPolicy:
+    async def aclose(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def _policy_for(self, target_url: str) -> RobotsPolicy:
         parts = urlsplit(target_url)
         origin = f"{parts.scheme}://{parts.netloc}".lower()
-        now = time.monotonic()
 
-        with self._lock:
-            cached = self._cache.get(origin)
-            if cached and cached[0] > now:
-                return cached[1]
+        cached = self._cache.get(origin)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
 
-        policy = self._fetch_policy(f"{origin}/robots.txt")
-        with self._lock:
+        inflight = self._inflight.get(origin)
+        if inflight is not None:
+            return await asyncio.shield(inflight)
+
+        future: asyncio.Future[RobotsPolicy] = asyncio.get_running_loop().create_future()
+        self._inflight[origin] = future
+        try:
+            policy = await self._fetch_policy(f"{origin}/robots.txt")
             if len(self._cache) > 512:
                 self._cache.clear()
-            self._cache[origin] = (now + self._cache_ttl, policy)
-        return policy
+            self._cache[origin] = (time.monotonic() + self._cache_ttl, policy)
+            future.set_result(policy)
+            return policy
+        except BaseException as exc:
+            future.set_exception(exc)
+            future.exception()  # mark retrieved so waiters-less failures are not logged
+            raise
+        finally:
+            del self._inflight[origin]
 
-    def _fetch_policy(self, robots_url: str) -> RobotsPolicy:
-        client = self._client or httpx.Client(timeout=FETCH_TIMEOUT_SECONDS)
+    def _http(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=FETCH_TIMEOUT_SECONDS)
+        return self._client
+
+    async def _fetch_policy(self, robots_url: str) -> RobotsPolicy:
+        url = robots_url
         try:
-            url = robots_url
             for _ in range(MAX_REDIRECTS + 1):
-                try:
-                    self._guard.validate(url)
-                except UnsafeUrlError:
+                if not await self._guard.is_allowed_async(url):
                     return RobotsPolicy(robots_url=robots_url, status="unreachable_unsafe_redirect")
 
-                response = client.get(
+                response = await self._http().get(
                     url,
                     headers={"User-Agent": self._user_agent},
                     follow_redirects=False,
@@ -142,6 +161,3 @@ class RobotsChecker:
             return RobotsPolicy(robots_url=robots_url, status="unavailable_redirect_loop", allow_all=True)
         except httpx.HTTPError:
             return policy_from_response(robots_url, None, "")
-        finally:
-            if self._client is None:
-                client.close()

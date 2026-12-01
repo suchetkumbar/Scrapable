@@ -1,7 +1,7 @@
 {
   "name": "scrapable-workspace",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "workspaces": [
     "frontend"
   ],
@@ -18,12 +18,17 @@
     "lint:backend": "node scripts/backend.mjs lint",
     "format": "node scripts/backend.mjs format",
     "typecheck": "npm run typecheck --workspace frontend && node scripts/backend.mjs typecheck",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "check": "npm run api:check && npm run lint && npm run typecheck && npm run test && npm run build",
     "setup:backend": "node scripts/setup-backend.mjs",
-    "setup:playwright": "node scripts/install-playwright.mjs"
+    "setup:playwright": "node scripts/install-playwright.mjs",
+    "api:types": "node scripts/generate-api-types.mjs",
+    "api:check": "node scripts/generate-api-types.mjs --check",
+    "dev:worker": "node scripts/backend.mjs worker",
+    "db:migrate": "node scripts/backend.mjs migrate"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "openapi-typescript": "^7.13.0"
   },
   "engines": {
     "node": ">=22"

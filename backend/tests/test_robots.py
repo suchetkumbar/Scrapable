@@ -4,6 +4,8 @@ import pytest
 from backend.app.services.robots import RobotsChecker, policy_from_response
 from backend.app.services.url_safety import UrlGuard
 
+pytestmark = pytest.mark.anyio
+
 ROBOTS = """
 User-agent: *
 Disallow: /admin/
@@ -50,11 +52,11 @@ def _checker(handler, guard: UrlGuard | None = None) -> RobotsChecker:
         guard=guard or UrlGuard(allow_private=True),
         user_agent="ScrapableTest/1.0",
         robots_user_agent="ScrapableBot",
-        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
 
 
-def test_robots_are_cached_per_origin() -> None:
+async def test_robots_are_cached_per_origin() -> None:
     hits: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -63,22 +65,38 @@ def test_robots_are_cached_per_origin() -> None:
         return httpx.Response(200, text=ROBOTS)
 
     checker = _checker(handler)
-    checker.check("https://site.test/a")
-    checker.check("https://site.test/b")
-    checker.check("https://other.test/a")
+    await checker.check("https://site.test/a")
+    await checker.check("https://site.test/b")
+    await checker.check("https://other.test/a")
     assert hits == ["https://site.test/robots.txt", "https://other.test/robots.txt"]
 
 
-def test_redirects_are_followed_and_validated() -> None:
+async def test_concurrent_checks_share_one_fetch() -> None:
+    import anyio
+
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(str(request.url))
+        return httpx.Response(200, text=ROBOTS)
+
+    checker = _checker(handler)
+    async with anyio.create_task_group() as group:
+        for path in ("a", "b", "c", "d"):
+            group.start_soon(checker.check, f"https://site.test/{path}")
+    assert hits == ["https://site.test/robots.txt"]
+
+
+async def test_redirects_are_followed_and_validated() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "site.test":
             return httpx.Response(301, headers={"location": "https://cdn.test/robots.txt"})
         return httpx.Response(200, text=ROBOTS)
 
-    assert _checker(handler).check("https://site.test/no-bots/x").allowed is False
+    assert (await _checker(handler).check("https://site.test/no-bots/x")).allowed is False
 
 
-def test_redirect_to_private_network_is_treated_as_unreachable() -> None:
+async def test_redirect_to_private_network_is_treated_as_unreachable() -> None:
     class Guard(UrlGuard):
         def _host_problem(self, host: str) -> str | None:
             return "blocked" if host == "internal.test" else None
@@ -86,13 +104,13 @@ def test_redirect_to_private_network_is_treated_as_unreachable() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(302, headers={"location": "http://internal.test/robots.txt"})
 
-    result = _checker(handler, Guard()).check("https://site.test/page")
+    result = await _checker(handler, Guard()).check("https://site.test/page")
     assert result.allowed is False
     assert result.status == "unreachable_unsafe_redirect"
 
 
-def test_network_errors_disallow() -> None:
+async def test_network_errors_disallow() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom")
 
-    assert _checker(handler).check("https://site.test/page").allowed is False
+    assert (await _checker(handler).check("https://site.test/page")).allowed is False

@@ -23,13 +23,15 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.services = services or build_services(settings)
+        app_services = services or build_services(settings)
         if settings.allow_private_networks:
             logger.warning("SCRAPABLE_ALLOW_PRIVATE_NETWORKS is enabled; do not use this in production.")
+        await app_services.start()
+        app.state.services = app_services
         try:
             yield
         finally:
-            app.state.services.shutdown()
+            await app_services.shutdown()
 
     app = FastAPI(
         title=settings.app_name,

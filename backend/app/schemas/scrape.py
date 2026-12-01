@@ -1,13 +1,15 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import Field, HttpUrl
+
+from backend.app.schemas.base import ApiModel
 
 PaginationMode = Literal["current", "next", "all"]
 JobState = Literal["queued", "running", "completed", "failed", "cancelled"]
 
 
-class ScrapeRequest(BaseModel):
+class ScrapeRequest(ApiModel):
     url: HttpUrl
     timeout_ms: int = Field(default=30000, ge=5000, le=120000)
     render_delay_ms: int = Field(default=1200, ge=0, le=10000)
@@ -17,39 +19,39 @@ class ScrapeRequest(BaseModel):
     enable_infinite_scroll: bool = True
 
 
-class ScrapedImage(BaseModel):
+class ScrapedImage(ApiModel):
     src: str
     alt: str
 
 
-class ScrapedLink(BaseModel):
+class ScrapedLink(ApiModel):
     href: str
     text: str
 
 
-class ScrapedMeta(BaseModel):
+class ScrapedMeta(ApiModel):
     key: str
     value: str
 
 
-class ScrapedTable(BaseModel):
+class ScrapedTable(ApiModel):
     caption: str | None = None
     rows: list[list[str]]
 
 
-class RobotsReport(BaseModel):
+class RobotsReport(ApiModel):
     url: str
     allowed: bool
     status: str
 
 
-class ClassificationAlternative(BaseModel):
+class ClassificationAlternative(ApiModel):
     key: str
     label: str
     confidence: float = Field(ge=0, le=1)
 
 
-class ClassificationReport(BaseModel):
+class ClassificationReport(ApiModel):
     key: str
     label: str
     confidence: float = Field(ge=0, le=1)
@@ -59,7 +61,7 @@ class ClassificationReport(BaseModel):
     alternatives: list[ClassificationAlternative]
 
 
-class PaginationCandidate(BaseModel):
+class PaginationCandidate(ApiModel):
     kind: Literal["next", "numbered", "load_more"]
     label: str
     href: str | None = None
@@ -69,7 +71,7 @@ class PaginationCandidate(BaseModel):
     disabled: bool = False
 
 
-class PaginationPageSummary(BaseModel):
+class PaginationPageSummary(ApiModel):
     page_number: int
     url: str
     final_url: str
@@ -82,7 +84,7 @@ class PaginationPageSummary(BaseModel):
     tables: int
 
 
-class PaginationReport(BaseModel):
+class PaginationReport(ApiModel):
     mode: PaginationMode
     strategy: str
     page_limit: int
@@ -97,7 +99,7 @@ class PaginationReport(BaseModel):
     page_summaries: list[PaginationPageSummary]
 
 
-class ScrapeResponse(BaseModel):
+class ScrapeResponse(ApiModel):
     url: str
     final_url: str
     title: str
@@ -115,8 +117,9 @@ class ScrapeResponse(BaseModel):
     scraped_at: datetime
 
 
-class ScrapeJobStatusResponse(BaseModel):
+class ScrapeJobStatusResponse(ApiModel):
     job_id: str
+    url: str
     state: JobState
     progress: int = Field(ge=0, le=100)
     stage: str
@@ -124,6 +127,19 @@ class ScrapeJobStatusResponse(BaseModel):
     pages_completed: int = Field(ge=0)
     pages_target: int = Field(ge=1)
     error: str | None = None
-    result: ScrapeResponse | None = None
+    result_id: str | None = None
+    result: ScrapeResponse | None = Field(
+        default=None,
+        description="Included by GET /scrape/jobs/{id} once the job has completed; omitted from events.",
+    )
     created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
     updated_at: datetime
+
+
+class StoredResultResponse(ApiModel):
+    id: str
+    job_id: str
+    created_at: datetime
+    result: ScrapeResponse

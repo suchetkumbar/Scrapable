@@ -1,53 +1,50 @@
-"""Builds the long-lived service objects the API shares across requests."""
+"""Builds the long-lived objects the API shares across requests."""
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
 from backend.app.core.config import Settings
+from backend.app.db.database import Database
+from backend.app.db.migrate import upgrade_to_head
+from backend.app.services.job_events import JobEventHub
 from backend.app.services.rate_limit import SlidingWindowRateLimiter
-from backend.app.services.robots import RobotsChecker
-from backend.app.services.scrape_jobs import ScrapeJobManager
-from backend.app.services.scraper import ScraperDeps
 from backend.app.services.url_safety import UrlGuard
+from backend.app.services.worker import ScrapeWorker
 
 
 @dataclass
 class AppServices:
     settings: Settings
-    scraper_deps: ScraperDeps
-    jobs: ScrapeJobManager
+    db: Database
+    guard: UrlGuard
+    events: JobEventHub
     job_rate_limiter: SlidingWindowRateLimiter
+    worker: ScrapeWorker | None = None
 
-    def shutdown(self) -> None:
-        self.jobs.shutdown()
+    async def start(self) -> None:
+        if self.settings.auto_migrate:
+            await asyncio.to_thread(upgrade_to_head, self.settings.database_url)
+        self.events.bind(asyncio.get_running_loop())
+        if self.worker is not None:
+            await asyncio.to_thread(self.worker.start)
+
+    async def shutdown(self) -> None:
+        if self.worker is not None:
+            await asyncio.to_thread(self.worker.stop)
+        await self.db.dispose()
 
 
-def build_services(settings: Settings) -> AppServices:
-    guard = UrlGuard(allow_private=settings.allow_private_networks)
-    robots = RobotsChecker(
-        guard=guard,
-        user_agent=settings.user_agent,
-        robots_user_agent=settings.robots_user_agent,
-        cache_ttl_seconds=settings.robots_cache_ttl_seconds,
-    )
-    deps = ScraperDeps(
-        browser_name=settings.playwright_browser,
-        user_agent=settings.user_agent,
-        guard=guard,
-        robots=robots,
-        max_crawl_delay_seconds=settings.max_crawl_delay_seconds,
-    )
-    jobs = ScrapeJobManager(
-        deps_factory=lambda: deps,
-        max_concurrent_jobs=settings.max_concurrent_jobs,
-        max_pending_jobs=settings.max_pending_jobs,
-        max_active_jobs_per_client=settings.max_active_jobs_per_client,
-        retention_seconds=settings.job_retention_seconds,
-    )
+def build_services(settings: Settings, *, worker: ScrapeWorker | None = None) -> AppServices:
+    events = JobEventHub()
+    if worker is None and settings.run_worker:
+        worker = ScrapeWorker(settings, on_change=events.notify_threadsafe)
     return AppServices(
         settings=settings,
-        scraper_deps=deps,
-        jobs=jobs,
+        db=Database(settings.database_url),
+        guard=UrlGuard(allow_private=settings.allow_private_networks),
+        events=events,
         job_rate_limiter=SlidingWindowRateLimiter(limit=settings.job_rate_limit_per_minute),
+        worker=worker,
     )

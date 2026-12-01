@@ -1,15 +1,26 @@
+import asyncio
+import contextlib
+import json
+import time
+from collections.abc import AsyncIterator
 from math import ceil
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 
-from backend.app.api.deps import ClientIdDep, ServicesDep
+from backend.app.api.deps import ClientIdDep, ServicesDep, SessionDep
+from backend.app.repositories import jobs as job_repo
 from backend.app.schemas.scrape import ScrapeJobStatusResponse, ScrapeRequest
-from backend.app.services.scrape_jobs import JobCapacityError, JobNotFoundError
+from backend.app.services.scraper import requested_page_target
 from backend.app.services.url_safety import UnsafeUrlError
 
 router = APIRouter(prefix="/scrape", tags=["scrape"])
 
 JOB_NOT_FOUND = "Scrape job was not found."
+# Streams re-check the database at least this often, so updates from separate worker processes
+# still arrive when no in-process notification does.
+STREAM_POLL_SECONDS = 1.0
+STREAM_HEARTBEAT_SECONDS = 15.0
 
 
 @router.post(
@@ -18,14 +29,15 @@ JOB_NOT_FOUND = "Scrape job was not found."
     status_code=status.HTTP_202_ACCEPTED,
     responses={400: {"description": "Unsafe or invalid URL"}, 429: {"description": "Rate limited"}},
 )
-def create_scrape_job(
+async def create_scrape_job(
     request: ScrapeRequest,
     response: Response,
     services: ServicesDep,
+    session: SessionDep,
     client_id: ClientIdDep,
 ) -> ScrapeJobStatusResponse:
     try:
-        services.scraper_deps.guard.validate(str(request.url))
+        await services.guard.validate_async(str(request.url))
     except UnsafeUrlError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -37,36 +49,104 @@ def create_scrape_job(
             headers={"Retry-After": str(max(ceil(retry_after), 1))},
         )
 
-    try:
-        job = services.jobs.create_job(request, client_id)
-    except JobCapacityError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
-            headers={"Retry-After": "30"},
-        ) from exc
+    settings = services.settings
+    if await job_repo.count_active(session) >= settings.max_pending_jobs:
+        raise _capacity_error("The scraper is at capacity. Please try again in a minute.")
+    if await job_repo.count_active(session, client_id=client_id) >= settings.max_active_jobs_per_client:
+        raise _capacity_error(
+            "You already have the maximum number of scrapes running. Wait for one to finish or cancel it."
+        )
 
-    response.headers["Location"] = f"{services.settings.api_prefix}/scrape/jobs/{job.job_id}"
-    return job
+    job = await job_repo.create_job(
+        session,
+        request=request,
+        client_id=client_id,
+        pages_target=requested_page_target(request.pagination_mode, request.page_limit),
+    )
+    if services.worker is not None:
+        services.worker.wake()
+
+    response.headers["Location"] = f"{settings.api_prefix}/scrape/jobs/{job.id}"
+    return job_repo.to_status(job)
 
 
 @router.get("/jobs/{job_id}", response_model=ScrapeJobStatusResponse)
-def get_scrape_job(
-    job_id: str,
-    services: ServicesDep,
-) -> ScrapeJobStatusResponse:
-    try:
-        return services.jobs.get_job(job_id)
-    except JobNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND) from exc
+async def get_scrape_job(job_id: str, session: SessionDep) -> ScrapeJobStatusResponse:
+    job_status = await job_repo.get_status(session, job_id, include_result=True)
+    if job_status is None:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
+    return job_status
 
 
 @router.post("/jobs/{job_id}/cancel", response_model=ScrapeJobStatusResponse)
-def cancel_scrape_job(
-    job_id: str,
-    services: ServicesDep,
+async def cancel_scrape_job(
+    job_id: str, services: ServicesDep, session: SessionDep
 ) -> ScrapeJobStatusResponse:
-    try:
-        return services.jobs.cancel_job(job_id)
-    except JobNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND) from exc
+    job = await job_repo.request_cancel(session, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
+    if job.state == "running" and services.worker is not None:
+        services.worker.cancel(job_id)
+    services.events.notify(job_id)
+    return job_repo.to_status(job)
+
+
+@router.get(
+    "/jobs/{job_id}/events",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {"text/event-stream": {}},
+            "description": (
+                "Server-Sent Events. Each `status` event carries a ScrapeJobStatusResponse without the "
+                "result; an `end` event follows the terminal status. Fetch the job for the result."
+            ),
+        },
+        404: {"description": "Job not found"},
+    },
+)
+async def stream_scrape_job(job_id: str, request: Request, services: ServicesDep) -> StreamingResponse:
+    async with services.db.session() as session:
+        if await job_repo.get_job(session, job_id) is None:
+            raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
+
+    async def events() -> AsyncIterator[str]:
+        last_payload: str | None = None
+        last_sent = time.monotonic()
+        yield "retry: 2000\n\n"
+        with services.events.subscribe(job_id) as changed:
+            while not await request.is_disconnected():
+                changed.clear()
+                async with services.db.session() as session:
+                    job_status = await job_repo.get_status(session, job_id)
+                if job_status is None:
+                    break
+
+                payload = job_status.model_dump_json()
+                if payload != last_payload:
+                    last_payload, last_sent = payload, time.monotonic()
+                    yield f"event: status\ndata: {payload}\n\n"
+                elif time.monotonic() - last_sent >= STREAM_HEARTBEAT_SECONDS:
+                    last_sent = time.monotonic()
+                    yield ": keep-alive\n\n"
+
+                if job_status.state in job_repo.TERMINAL_STATES:
+                    yield f"event: end\ndata: {json.dumps({'state': job_status.state})}\n\n"
+                    break
+
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(changed.wait(), timeout=STREAM_POLL_SECONDS)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _capacity_error(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=detail,
+        headers={"Retry-After": "30"},
+    )

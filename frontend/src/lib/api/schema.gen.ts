@@ -1,0 +1,642 @@
+/**
+ * Generated from the backend's OpenAPI schema by scripts/generate-api-types.mjs.
+ * Do not edit by hand: run `npm run api:types` after changing backend schemas.
+ */
+
+export interface paths {
+    "/api/results/{result_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Result */
+        get: operations["get_result_api_results__result_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scrape/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Scrape Job */
+        post: operations["create_scrape_job_api_scrape_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scrape/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Scrape Job */
+        get: operations["get_scrape_job_api_scrape_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scrape/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Scrape Job */
+        post: operations["cancel_scrape_job_api_scrape_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scrape/jobs/{job_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream Scrape Job */
+        get: operations["stream_scrape_job_api_scrape_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Health */
+        get: operations["get_health_api_system_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        /** BrowserStatus */
+        BrowserStatus: {
+            /** Browser */
+            browser: string;
+            /** Installed */
+            installed: boolean;
+        };
+        /** CapacityStatus */
+        CapacityStatus: {
+            /** Maxconcurrentjobs */
+            maxConcurrentJobs: number;
+            /** Queuedjobs */
+            queuedJobs: number;
+            /** Runningjobs */
+            runningJobs: number;
+        };
+        /** ClassificationAlternative */
+        ClassificationAlternative: {
+            /** Confidence */
+            confidence: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** ClassificationReport */
+        ClassificationReport: {
+            /** Alternatives */
+            alternatives: components["schemas"]["ClassificationAlternative"][];
+            /** Confidence */
+            confidence: number;
+            /** Heuristicscore */
+            heuristicScore: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Rationale */
+            rationale: string[];
+            /** Semanticscore */
+            semanticScore: number;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HealthResponse */
+        HealthResponse: {
+            browser: components["schemas"]["BrowserStatus"];
+            capacity: components["schemas"]["CapacityStatus"];
+            /** Service */
+            service: string;
+            /** Status */
+            status: string;
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+            /** Version */
+            version: string;
+        };
+        /** PaginationCandidate */
+        PaginationCandidate: {
+            /**
+             * Current
+             * @default false
+             */
+            current: boolean;
+            /**
+             * Disabled
+             * @default false
+             */
+            disabled: boolean;
+            /** Href */
+            href?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "next" | "numbered" | "load_more";
+            /** Label */
+            label: string;
+            /** Pagenumber */
+            pageNumber?: number | null;
+            /** Selector */
+            selector?: string | null;
+        };
+        /** PaginationPageSummary */
+        PaginationPageSummary: {
+            /** Finalurl */
+            finalUrl: string;
+            /** Headings */
+            headings: number;
+            /** Images */
+            images: number;
+            /** Links */
+            links: number;
+            /** Pagenumber */
+            pageNumber: number;
+            /** Paragraphs */
+            paragraphs: number;
+            /** Statuscode */
+            statusCode: number | null;
+            /** Tables */
+            tables: number;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** PaginationReport */
+        PaginationReport: {
+            /** Candidates */
+            candidates: components["schemas"]["PaginationCandidate"][];
+            /** Haspagination */
+            hasPagination: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "current" | "next" | "all";
+            /** Nexturl */
+            nextUrl?: string | null;
+            /** Pagelimit */
+            pageLimit: number;
+            /** Pagesummaries */
+            pageSummaries: components["schemas"]["PaginationPageSummary"][];
+            /** Pagesrequested */
+            pagesRequested: number;
+            /** Pagesscraped */
+            pagesScraped: number;
+            /** Stoppedreason */
+            stoppedReason?: string | null;
+            /** Strategy */
+            strategy: string;
+            /** Supportsinfinitescroll */
+            supportsInfiniteScroll: boolean;
+            /** Visitedurls */
+            visitedUrls: string[];
+        };
+        /** RobotsReport */
+        RobotsReport: {
+            /** Allowed */
+            allowed: boolean;
+            /** Status */
+            status: string;
+            /** Url */
+            url: string;
+        };
+        /** ScrapeJobStatusResponse */
+        ScrapeJobStatusResponse: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Error */
+            error?: string | null;
+            /** Finishedat */
+            finishedAt?: string | null;
+            /** Jobid */
+            jobId: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "current" | "next" | "all";
+            /** Pagescompleted */
+            pagesCompleted: number;
+            /** Pagestarget */
+            pagesTarget: number;
+            /** Progress */
+            progress: number;
+            /** @description Included by GET /scrape/jobs/{id} once the job has completed; omitted from events. */
+            result?: components["schemas"]["ScrapeResponse"] | null;
+            /** Resultid */
+            resultId?: string | null;
+            /** Stage */
+            stage: string;
+            /** Startedat */
+            startedAt?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "completed" | "failed" | "cancelled";
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Url */
+            url: string;
+        };
+        /** ScrapeRequest */
+        ScrapeRequest: {
+            /**
+             * Enableinfinitescroll
+             * @default true
+             */
+            enableInfiniteScroll: boolean;
+            /**
+             * Maxitems
+             * @default 80
+             */
+            maxItems: number;
+            /**
+             * Pagelimit
+             * @default 3
+             */
+            pageLimit: number;
+            /**
+             * Paginationmode
+             * @default current
+             * @enum {string}
+             */
+            paginationMode: "current" | "next" | "all";
+            /**
+             * Renderdelayms
+             * @default 1200
+             */
+            renderDelayMs: number;
+            /**
+             * Timeoutms
+             * @default 30000
+             */
+            timeoutMs: number;
+            /**
+             * Url
+             * Format: uri
+             */
+            url: string;
+        };
+        /** ScrapeResponse */
+        ScrapeResponse: {
+            classification: components["schemas"]["ClassificationReport"];
+            /** Description */
+            description: string;
+            /** Finalurl */
+            finalUrl: string;
+            /** Headings */
+            headings: string[];
+            /** Images */
+            images: components["schemas"]["ScrapedImage"][];
+            /** Links */
+            links: components["schemas"]["ScrapedLink"][];
+            /** Meta */
+            meta: components["schemas"]["ScrapedMeta"][];
+            pagination: components["schemas"]["PaginationReport"];
+            /** Paragraphs */
+            paragraphs: string[];
+            robots: components["schemas"]["RobotsReport"];
+            /**
+             * Scrapedat
+             * Format: date-time
+             */
+            scrapedAt: string;
+            /** Statuscode */
+            statusCode: number | null;
+            /** Tables */
+            tables: components["schemas"]["ScrapedTable"][];
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** ScrapedImage */
+        ScrapedImage: {
+            /** Alt */
+            alt: string;
+            /** Src */
+            src: string;
+        };
+        /** ScrapedLink */
+        ScrapedLink: {
+            /** Href */
+            href: string;
+            /** Text */
+            text: string;
+        };
+        /** ScrapedMeta */
+        ScrapedMeta: {
+            /** Key */
+            key: string;
+            /** Value */
+            value: string;
+        };
+        /** ScrapedTable */
+        ScrapedTable: {
+            /** Caption */
+            caption?: string | null;
+            /** Rows */
+            rows: string[][];
+        };
+        /** StoredResultResponse */
+        StoredResultResponse: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Id */
+            id: string;
+            /** Jobid */
+            jobId: string;
+            result: components["schemas"]["ScrapeResponse"];
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
+    };
+    responses: never;
+    parameters: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    get_result_api_results__result_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scrape_job_api_scrape_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScrapeJobStatusResponse"];
+                };
+            };
+            /** @description Unsafe or invalid URL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_scrape_job_api_scrape_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScrapeJobStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_scrape_job_api_scrape_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScrapeJobStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_scrape_job_api_scrape_jobs__job_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events. Each `status` event carries a ScrapeJobStatusResponse without the result; an `end` event follows the terminal status. Fetch the job for the result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_health_api_system_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+}

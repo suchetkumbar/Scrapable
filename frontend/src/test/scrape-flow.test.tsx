@@ -14,7 +14,7 @@ describe("scrape flow", () => {
     const api = mockApi({
       "GET /system/health": () => json(healthPayload),
       "POST /scrape/jobs": ({ body }) => {
-        expect(body).toMatchObject({ url: "https://example.com/", pagination_mode: "current" });
+        expect(body).toMatchObject({ url: "https://example.com/", paginationMode: "current" });
         return json(jobPayload("queued"), 202);
       },
       "GET /scrape/jobs/job-123": () => json(jobPayload("completed", { result: scrapeResultPayload })),

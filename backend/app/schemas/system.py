@@ -1,20 +1,20 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from backend.app.schemas.base import ApiModel
 
 
-class BrowserStatus(BaseModel):
+class BrowserStatus(ApiModel):
     browser: str
     installed: bool
 
 
-class CapacityStatus(BaseModel):
+class CapacityStatus(ApiModel):
     max_concurrent_jobs: int
     running_jobs: int
     queued_jobs: int
 
 
-class HealthResponse(BaseModel):
+class HealthResponse(ApiModel):
     service: str
     status: str
     version: str

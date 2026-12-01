@@ -1,20 +1,7 @@
 import { apiRequest } from "@/lib/api/client";
+import type { BackendHealth } from "@/lib/api/types";
 
-export interface BackendHealth {
-  service: string;
-  status: "ok" | "degraded";
-  version: string;
-  timestamp: string;
-  browser: {
-    browser: string;
-    installed: boolean;
-  };
-  capacity: {
-    max_concurrent_jobs: number;
-    running_jobs: number;
-    queued_jobs: number;
-  };
-}
+export type { BackendHealth };
 
 export function getBackendHealth(): Promise<BackendHealth> {
   return apiRequest<BackendHealth>("/system/health");
