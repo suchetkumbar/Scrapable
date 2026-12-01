@@ -18,6 +18,10 @@ export type RecipeField = Schemas["RecipeField"];
 export type RecipeInput = Schemas["RecipeInput"];
 export type Recipe = Schemas["RecipeResponse"];
 export type RecipeTemplate = Schemas["RecipeTemplate"];
+export type MonitorInput = Schemas["MonitorInput"];
+export type Monitor = Schemas["MonitorResponse"];
+export type MonitorRun = Schemas["MonitorRunResponse"];
+export type MonitorRunDiff = Schemas["RunDiffResponse"];
 
 export type ScrapedLink = Schemas["ScrapedLink"];
 export type ScrapedImage = Schemas["ScrapedImage"];

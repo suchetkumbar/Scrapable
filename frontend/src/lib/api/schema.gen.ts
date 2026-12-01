@@ -4,6 +4,94 @@
  */
 
 export interface paths {
+    "/api/monitors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Monitors */
+        get: operations["list_monitors_api_monitors_get"];
+        put?: never;
+        /** Create Monitor */
+        post: operations["create_monitor_api_monitors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/monitors/{monitor_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Monitor */
+        get: operations["get_monitor_api_monitors__monitor_id__get"];
+        /** Update Monitor */
+        put: operations["update_monitor_api_monitors__monitor_id__put"];
+        post?: never;
+        /** Delete Monitor */
+        delete: operations["delete_monitor_api_monitors__monitor_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/monitors/{monitor_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Monitor Now */
+        post: operations["run_monitor_now_api_monitors__monitor_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/monitors/{monitor_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_api_monitors__monitor_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/monitors/{monitor_id}/test-notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Notification */
+        post: operations["test_notification_api_monitors__monitor_id__test_notification_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipes": {
         parameters: {
             query?: never;
@@ -216,6 +304,17 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** ChangedRowResponse */
+        ChangedRowResponse: {
+            /** Fields */
+            fields: components["schemas"]["FieldChangeResponse"][];
+            /** Key */
+            key: string;
+            /** Row */
+            row: {
+                [key: string]: string | string[] | null;
+            };
+        };
         /** ClassificationAlternative */
         ClassificationAlternative: {
             /** Confidence */
@@ -291,6 +390,22 @@ export interface components {
             /** Selector */
             selector?: string | null;
         };
+        /** Features */
+        Features: {
+            /** Emailnotifications */
+            emailNotifications: boolean;
+        };
+        /** FieldChangeResponse */
+        FieldChangeResponse: {
+            /** After */
+            after: string | string[] | null;
+            /** Before */
+            before: string | string[] | null;
+            /** Field */
+            field: string;
+            /** Label */
+            label: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -300,6 +415,7 @@ export interface components {
         HealthResponse: {
             browser: components["schemas"]["BrowserStatus"];
             capacity: components["schemas"]["CapacityStatus"];
+            features: components["schemas"]["Features"];
             /** Service */
             service: string;
             /** Status */
@@ -311,6 +427,209 @@ export interface components {
             timestamp: string;
             /** Version */
             version: string;
+        };
+        /** MonitorInput */
+        MonitorInput: {
+            /** Email */
+            email?: string | null;
+            /**
+             * Enableinfinitescroll
+             * @default true
+             */
+            enableInfiniteScroll: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Intervalminutes
+             * @description How often to check, from minutes up to a week.
+             */
+            intervalMinutes: number;
+            /**
+             * Keyfield
+             * @description Column that identifies a row across checks. Chosen automatically when empty.
+             */
+            keyField?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Notifyon
+             * @default changes
+             * @enum {string}
+             */
+            notifyOn: "changes" | "every_run";
+            /**
+             * Pagelimit
+             * @default 3
+             */
+            pageLimit: number;
+            /**
+             * Paginationmode
+             * @default current
+             * @enum {string}
+             */
+            paginationMode: "current" | "next" | "all";
+            /**
+             * Recipeid
+             * @description Extract with this recipe.
+             */
+            recipeId?: string | null;
+            /**
+             * Url
+             * Format: uri
+             */
+            url: string;
+            /**
+             * Webhookurl
+             * @description Receives a POST for each alert. Slack and Discord webhooks are formatted.
+             */
+            webhookUrl?: string | null;
+        };
+        /** MonitorListResponse */
+        MonitorListResponse: {
+            /** Items */
+            items: components["schemas"]["MonitorResponse"][];
+        };
+        /** MonitorResponse */
+        MonitorResponse: {
+            /** Consecutivefailures */
+            consecutiveFailures: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Datasetkey */
+            datasetKey: string | null;
+            /** Email */
+            email?: string | null;
+            /**
+             * Enableinfinitescroll
+             * @default true
+             */
+            enableInfiniteScroll: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Intervalminutes
+             * @description How often to check, from minutes up to a week.
+             */
+            intervalMinutes: number;
+            /**
+             * Keyfield
+             * @description Column that identifies a row across checks. Chosen automatically when empty.
+             */
+            keyField?: string | null;
+            /** Lastchangeat */
+            lastChangeAt: string | null;
+            /** Lastrunat */
+            lastRunAt: string | null;
+            /** Laststatus */
+            lastStatus: ("running" | "first" | "changed" | "unchanged" | "failed") | null;
+            /** Name */
+            name: string;
+            /** Nextrunat */
+            nextRunAt: string | null;
+            /**
+             * Notifyon
+             * @default changes
+             * @enum {string}
+             */
+            notifyOn: "changes" | "every_run";
+            /**
+             * Pagelimit
+             * @default 3
+             */
+            pageLimit: number;
+            /**
+             * Paginationmode
+             * @default current
+             * @enum {string}
+             */
+            paginationMode: "current" | "next" | "all";
+            /**
+             * Recipeid
+             * @description Extract with this recipe.
+             */
+            recipeId?: string | null;
+            /** Recipename */
+            recipeName: string | null;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /**
+             * Url
+             * Format: uri
+             */
+            url: string;
+            /**
+             * Webhookurl
+             * @description Receives a POST for each alert. Slack and Discord webhooks are formatted.
+             */
+            webhookUrl?: string | null;
+        };
+        /** MonitorRunListResponse */
+        MonitorRunListResponse: {
+            /** Items */
+            items: components["schemas"]["MonitorRunResponse"][];
+            /** Nextcursor */
+            nextCursor: string | null;
+        };
+        /** MonitorRunResponse */
+        MonitorRunResponse: {
+            /** @description Present when the check found changes. */
+            diff: components["schemas"]["RunDiffResponse"] | null;
+            /** Error */
+            error: string | null;
+            /** Finishedat */
+            finishedAt: string | null;
+            /** Id */
+            id: string;
+            /** Jobid */
+            jobId: string | null;
+            /** Monitorid */
+            monitorId: string;
+            /**
+             * Note
+             * @description Why a check started a new baseline, if it did.
+             */
+            note?: string | null;
+            /** Notificationerror */
+            notificationError: string | null;
+            /** Notificationstatus */
+            notificationStatus: ("sent" | "failed" | "skipped") | null;
+            /** Resultid */
+            resultId: string | null;
+            /**
+             * Startedat
+             * Format: date-time
+             */
+            startedAt: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "first" | "changed" | "unchanged" | "failed";
+            summary: components["schemas"]["RunSummary"] | null;
+        };
+        /** NotificationTestResponse */
+        NotificationTestResponse: {
+            /**
+             * Channels
+             * @description Outcome per channel: 'sent' or an error message.
+             */
+            channels: {
+                [key: string]: string;
+            };
         };
         /** PaginationCandidate */
         PaginationCandidate: {
@@ -552,6 +871,48 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** RunDiffResponse */
+        RunDiffResponse: {
+            /** Added */
+            added: {
+                [key: string]: string | string[] | null;
+            }[];
+            /** Changed */
+            changed: components["schemas"]["ChangedRowResponse"][];
+            /** Columns */
+            columns: components["schemas"]["DatasetColumn"][];
+            /** Datasetlabel */
+            datasetLabel: string;
+            /** Keyfield */
+            keyField: string | null;
+            /** Removed */
+            removed: {
+                [key: string]: string | string[] | null;
+            }[];
+        };
+        /** RunSummary */
+        RunSummary: {
+            /**
+             * Added
+             * @default 0
+             */
+            added: number;
+            /**
+             * Changed
+             * @default 0
+             */
+            changed: number;
+            /**
+             * Removed
+             * @default 0
+             */
+            removed: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
         /** ScrapeJobStatusResponse */
         ScrapeJobStatusResponse: {
             /**
@@ -729,6 +1090,16 @@ export interface components {
             id: string;
             /** Jobid */
             jobId: string;
+            /**
+             * Monitorid
+             * @description The monitor that produced this result, if any.
+             */
+            monitorId?: string | null;
+            /**
+             * Recipeid
+             * @description The saved recipe this scrape used, if any.
+             */
+            recipeId?: string | null;
             result: components["schemas"]["ScrapeResponse"];
         };
         /** ValidationError */
@@ -753,6 +1124,257 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_monitors_api_monitors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorListResponse"];
+                };
+            };
+        };
+    };
+    create_monitor_api_monitors_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_monitor_api_monitors__monitor_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_monitor_api_monitors__monitor_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_monitor_api_monitors__monitor_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_monitor_now_api_monitors__monitor_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorRunResponse"];
+                };
+            };
+            /** @description A check is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_monitors__monitor_id__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                monitor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorRunListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_notification_api_monitors__monitor_id__test_notification_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_recipes_api_recipes_get: {
         parameters: {
             query?: never;

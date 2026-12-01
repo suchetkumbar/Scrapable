@@ -29,9 +29,11 @@ from backend.app.core.config import Settings
 from backend.app.db.database import Database
 from backend.app.db.models import ScrapeJob
 from backend.app.repositories import jobs as job_repo
+from backend.app.repositories import monitors as monitor_repo
 from backend.app.schemas.scrape import ScrapeRequest, ScrapeResponse
 from backend.app.services.browser_pool import BrowserPool
 from backend.app.services.errors import ScrapeCancelledError, ScraperError
+from backend.app.services.notifications import Notifier
 from backend.app.services.robots import RobotsChecker
 from backend.app.services.scraper import ProgressUpdate, ScraperDeps, scrape_page
 from backend.app.services.url_safety import UrlGuard
@@ -81,12 +83,17 @@ class ScrapeWorker:
         deps_factory: Callable[[], ScraperDeps] | None = None,
         on_change: ChangeCallback | None = None,
         worker_id: str | None = None,
+        notifier_factory: Callable[[], Notifier] | None = None,
     ) -> None:
         self.settings = settings
         self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:6]}"
         self._scrape_fn = scrape_fn
         self._deps_factory = deps_factory or (lambda: build_scraper_deps(settings))
         self._on_change = on_change
+        self._notifier_factory = notifier_factory or (
+            lambda: Notifier(settings, UrlGuard(allow_private=settings.allow_private_networks))
+        )
+        self._notifier: Notifier | None = None
         self._slots = settings.max_concurrent_jobs
         self._lease = settings.job_lease_seconds
 
@@ -95,6 +102,7 @@ class ScrapeWorker:
         self._ready = threading.Event()
         self._stop: asyncio.Event | None = None
         self._wake: asyncio.Event | None = None
+        self._maintenance_now: asyncio.Event | None = None
         self._stopping = False
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Database operations in flight. Shutdown waits for these so no query outlives the loop.
@@ -124,6 +132,11 @@ class ScrapeWorker:
         if self._loop is not None and self._wake is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._wake.set)
 
+    def wake_scheduler(self) -> None:
+        """Check for due monitors now instead of at the next maintenance tick."""
+        if self._loop is not None and self._maintenance_now is not None and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self._maintenance_now.set)
+
     def cancel(self, job_id: str) -> None:
         """Interrupt a job running in this worker right away (the DB flag covers other workers)."""
         if self._loop is not None and not self._loop.is_closed():
@@ -140,8 +153,10 @@ class ScrapeWorker:
         self._loop = asyncio.get_running_loop()
         self._stop = stop or asyncio.Event()
         self._wake = asyncio.Event()
+        self._maintenance_now = asyncio.Event()
         self._db = Database(self.settings.database_url)
         deps = self._deps_factory()
+        self._notifier = self._notifier_factory()
         self._ready.set()
         logger.info("Scrape worker %s started with %d slot(s)", self.worker_id, self._slots)
 
@@ -168,6 +183,8 @@ class ScrapeWorker:
                 )
             with contextlib.suppress(Exception):
                 await close_scraper_deps(deps)
+            with contextlib.suppress(Exception):
+                await self._notifier.aclose()
             await self._db.dispose()
             logger.info("Scrape worker %s stopped", self.worker_id)
 
@@ -208,8 +225,11 @@ class ScrapeWorker:
                 self._tasks.pop(job.id, None)
 
     async def _maintenance_loop(self) -> None:
+        assert self._maintenance_now is not None
         while True:
-            await asyncio.sleep(MAINTENANCE_INTERVAL_SECONDS)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._maintenance_now.wait(), timeout=MAINTENANCE_INTERVAL_SECONDS)
+            self._maintenance_now.clear()
             await self._maintenance()
 
     async def _maintenance(self) -> None:
@@ -229,6 +249,15 @@ class ScrapeWorker:
             )
         except Exception:
             logger.exception("Preview cleanup failed")
+        try:
+            started = await self._in_session(lambda session: monitor_repo.claim_due(session))
+        except Exception:
+            logger.exception("Monitor scheduling failed")
+            started = []
+        for job_id in started:
+            self._notify(job_id)
+        if started and self._wake is not None:
+            self._wake.set()
         if touched and self._wake is not None:
             self._wake.set()
 
@@ -237,6 +266,7 @@ class ScrapeWorker:
     async def _run_job(self, job: ScrapeJob, deps: ScraperDeps) -> None:
         job_id = job.id
         request = ScrapeRequest.model_validate(job.options)
+        monitor_run_id = job.options.get("monitor_run_id")
 
         async def on_progress(update: ProgressUpdate) -> None:
             cancel_requested = await self._record(
@@ -253,16 +283,16 @@ class ScrapeWorker:
         try:
             response = await self._scrape_fn(request, deps, on_progress=on_progress)
         except ScrapeCancelledError:
-            await self._finish(job_id, "cancelled", "Scrape cancelled.", None)
+            await self._finish(job_id, "cancelled", "Scrape cancelled.", None, monitor_run_id)
         except asyncio.CancelledError:
             if self._stopping:
                 raise  # Shutting down: the job is released back to the queue.
             task = asyncio.current_task()
             if task is not None:
                 task.uncancel()
-            await self._finish(job_id, "cancelled", "Scrape cancelled.", None)
+            await self._finish(job_id, "cancelled", "Scrape cancelled.", None, monitor_run_id)
         except ScraperError as exc:
-            await self._finish(job_id, "failed", "Scrape failed.", str(exc))
+            await self._finish(job_id, "failed", "Scrape failed.", str(exc), monitor_run_id)
         except Exception:
             logger.exception("Unexpected failure in scrape job %s for %s", job_id, request.url)
             await self._finish(
@@ -270,10 +300,21 @@ class ScrapeWorker:
                 "failed",
                 "Scrape failed.",
                 f"An unexpected error occurred while scraping (reference {job_id[:8]}).",
+                monitor_run_id,
             )
         else:
-            await self._in_session(lambda session: job_repo.complete_job(session, job_id, response))
+            stored = await self._in_session(lambda session: job_repo.complete_job(session, job_id, response))
             self._notify(job_id)
+            if monitor_run_id:
+                await self._after_monitor_run(
+                    lambda session: monitor_repo.finish_run(
+                        session,
+                        monitor_run_id,
+                        response=response,
+                        result_id=stored.id,
+                        settings=self.settings,
+                    )
+                )
         finally:
             # Await the heartbeat so none of its database calls outlive the engine at shutdown.
             heartbeat.cancel()
@@ -299,11 +340,40 @@ class ScrapeWorker:
         self._notify(job_id)
         return cancel
 
-    async def _finish(self, job_id: str, state: str, stage: str, error: str | None) -> None:
+    async def _finish(
+        self, job_id: str, state: str, stage: str, error: str | None, monitor_run_id: str | None = None
+    ) -> None:
         await self._in_session(
             lambda session: job_repo.finish_job(session, job_id, state=state, stage=stage, error=error)
         )
         self._notify(job_id)
+        if monitor_run_id:
+            await self._after_monitor_run(
+                lambda session: monitor_repo.fail_run(
+                    session,
+                    monitor_run_id,
+                    error=error or "The check failed.",
+                    cancelled=state == "cancelled",
+                    settings=self.settings,
+                )
+            )
+
+    async def _after_monitor_run(
+        self, operation: Callable[[AsyncSession], Awaitable[monitor_repo.PendingAlert | None]]
+    ) -> None:
+        """Record a monitor check's outcome and deliver its alert. Never fails the job itself."""
+        try:
+            pending = await self._in_session(operation)
+            if pending is None or self._notifier is None:
+                return
+            outcomes = await self._notifier.send(
+                pending.alert, webhook_url=pending.webhook_url, email=pending.email
+            )
+            await self._in_session(
+                lambda session: monitor_repo.record_notification(session, pending.run_id, outcomes)
+            )
+        except Exception:
+            logger.exception("Monitor bookkeeping failed")
 
     async def _in_session[T](self, operation: Callable[[AsyncSession], Awaitable[T]]) -> T:
         """Run one database operation in its own session, shielded from cancellation.

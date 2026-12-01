@@ -39,3 +39,16 @@ export function isSameSite(href: string, base: string): boolean {
     return false;
   }
 }
+
+const INTERVAL_NAMES: Record<number, string> = {
+  60: "Every hour",
+  1440: "Every day",
+  10080: "Every week",
+};
+
+export function intervalLabel(minutes: number): string {
+  if (INTERVAL_NAMES[minutes]) return INTERVAL_NAMES[minutes];
+  if (minutes % 1440 === 0) return `Every ${minutes / 1440} days`;
+  if (minutes % 60 === 0) return `Every ${minutes / 60} hours`;
+  return `Every ${minutes} minutes`;
+}

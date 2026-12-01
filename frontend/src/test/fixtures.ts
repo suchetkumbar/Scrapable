@@ -7,6 +7,7 @@ export const healthPayload = {
   timestamp: "2026-12-01T00:00:00Z",
   browser: { browser: "chromium", installed: true },
   capacity: { maxConcurrentJobs: 2, runningJobs: 0, queuedJobs: 0 },
+  features: { emailNotifications: false },
 };
 
 export const scrapeResultPayload = {
@@ -166,6 +167,80 @@ export const baseRoutes = {
   "GET /results": () => json(resultListPayload([])),
   "GET /scrape/jobs": () => json({ items: [] }),
   "GET /recipes": () => json({ items: [] }),
+  "GET /monitors": () => json({ items: [] }),
+};
+
+export function monitorPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "monitor-1",
+    name: "Book prices",
+    url: "https://books.toscrape.com/",
+    recipeId: null,
+    recipeName: null,
+    paginationMode: "current",
+    pageLimit: 3,
+    enableInfiniteScroll: true,
+    intervalMinutes: 1440,
+    enabled: true,
+    keyField: null,
+    datasetKey: "list:article.product_pod",
+    notifyOn: "changes",
+    webhookUrl: "https://hooks.slack.com/services/T/B/X",
+    email: null,
+    nextRunAt: new Date(Date.now() + 3600_000).toISOString(),
+    lastRunAt: new Date(Date.now() - 600_000).toISOString(),
+    lastChangeAt: new Date(Date.now() - 600_000).toISOString(),
+    lastStatus: "changed",
+    consecutiveFailures: 0,
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+export const changedRun = {
+  id: "run-2",
+  monitorId: "monitor-1",
+  jobId: "job-2",
+  resultId: "result-2",
+  status: "changed",
+  startedAt: new Date(Date.now() - 600_000).toISOString(),
+  finishedAt: new Date(Date.now() - 590_000).toISOString(),
+  summary: { added: 1, removed: 0, changed: 1, total: 20 },
+  diff: {
+    datasetLabel: "Product list",
+    keyField: "link",
+    columns: [
+      { key: "title", label: "Title", selector: "h3 a", attribute: "text", multiple: false },
+      { key: "link", label: "Link", selector: "h3 a", attribute: "href", multiple: false },
+      { key: "price", label: "Price", selector: ".price_color", attribute: "text", multiple: false },
+    ],
+    added: [{ title: "Chai", link: "https://books.toscrape.com/chai", price: "£5" }],
+    removed: [],
+    changed: [
+      {
+        key: "https://books.toscrape.com/tea",
+        row: { title: "Tea", link: "https://books.toscrape.com/tea", price: "£3.50" },
+        fields: [{ field: "price", label: "Price", before: "£3", after: "£3.50" }],
+      },
+    ],
+  },
+  note: null,
+  error: null,
+  notificationStatus: "sent",
+  notificationError: null,
+};
+
+export const baselineRun = {
+  ...changedRun,
+  id: "run-1",
+  status: "first",
+  resultId: "result-1",
+  startedAt: new Date(Date.now() - 86_400_000).toISOString(),
+  summary: { added: 0, removed: 0, changed: 0, total: 20 },
+  diff: null,
+  note: "First check: this is the baseline future checks are compared against.",
+  notificationStatus: "skipped",
 };
 
 

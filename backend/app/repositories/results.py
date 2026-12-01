@@ -39,7 +39,7 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
 
 
 def _filtered(query: str | None, category: str | None) -> Select[ScrapeResult]:
-    stmt = select(ScrapeResult).where(ScrapeResult.is_preview.is_(False))
+    stmt = select(ScrapeResult).where(ScrapeResult.is_preview.is_(False), ScrapeResult.monitor_id.is_(None))
     if query:
         needle = query.strip().lower()
         stmt = stmt.where(

@@ -14,6 +14,10 @@ class CapacityStatus(ApiModel):
     queued_jobs: int
 
 
+class Features(ApiModel):
+    email_notifications: bool
+
+
 class HealthResponse(ApiModel):
     service: str
     status: str
@@ -21,3 +25,4 @@ class HealthResponse(ApiModel):
     timestamp: datetime
     browser: BrowserStatus
     capacity: CapacityStatus
+    features: Features

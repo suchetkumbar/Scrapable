@@ -21,20 +21,26 @@ export function AppShell() {
         Skip to content
       </a>
       <header className="border-b bg-background">
-        <div className="mx-auto flex max-w-5xl items-center gap-2.5 px-4 sm:gap-6 sm:px-8">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 px-4 sm:flex-nowrap sm:px-8">
           <Link to="/" className="shrink-0 py-3 text-base font-extrabold tracking-tight sm:text-lg" aria-label="Scrapable home">
             <span className="mark">Scrapable</span>
           </Link>
-          <nav aria-label="Main" className="flex min-w-0 items-center gap-2.5 overflow-x-auto sm:gap-5">
+          {/* On small screens the nav gets its own row under the logo. */}
+          <nav
+            aria-label="Main"
+            className="order-last -mt-1 flex w-full min-w-0 items-center gap-5 overflow-x-auto sm:order-none sm:mt-0 sm:w-auto"
+          >
             <NavLink to="/" end className={navLink}>
-              <span className="sm:hidden">Scrape</span>
-              <span className="hidden sm:inline">New scrape</span>
+              New scrape
             </NavLink>
             <NavLink to="/history" className={navLink}>
               History
             </NavLink>
             <NavLink to="/recipes" className={navLink}>
               Recipes
+            </NavLink>
+            <NavLink to="/monitors" className={navLink}>
+              Monitors
             </NavLink>
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-1">

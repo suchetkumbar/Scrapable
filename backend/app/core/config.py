@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Scrapable API"
-    app_version: str = "0.5.0"
+    app_version: str = "0.6.0"
     api_prefix: str = "/api"
     log_level: str = Field(default="INFO", alias="SCRAPABLE_LOG_LEVEL")
     backend_host: str = Field(default="127.0.0.1", alias="SCRAPABLE_BACKEND_HOST")
@@ -53,6 +53,23 @@ class Settings(BaseSettings):
     robots_user_agent: str = Field(default="ScrapableBot", alias="SCRAPABLE_ROBOTS_USER_AGENT")
     robots_cache_ttl_seconds: int = Field(default=600, ge=0, alias="SCRAPABLE_ROBOTS_CACHE_TTL")
     max_crawl_delay_seconds: float = Field(default=10.0, ge=0, alias="SCRAPABLE_MAX_CRAWL_DELAY")
+
+    # Where people open the app; used for links in notifications.
+    public_url: str = Field(default="http://127.0.0.1:5173", alias="SCRAPABLE_PUBLIC_URL")
+
+    # Monitors.
+    monitor_min_interval_minutes: int = Field(default=5, ge=1, alias="SCRAPABLE_MONITOR_MIN_INTERVAL")
+    max_monitors: int = Field(default=100, ge=1, alias="SCRAPABLE_MAX_MONITORS")
+    monitor_max_failures: int = Field(default=10, ge=1, alias="SCRAPABLE_MONITOR_MAX_FAILURES")
+    monitor_results_kept: int = Field(default=50, ge=1, alias="SCRAPABLE_MONITOR_RESULTS_KEPT")
+
+    # Email notifications (optional). Leave SCRAPABLE_SMTP_HOST empty to turn email off.
+    smtp_host: str | None = Field(default=None, alias="SCRAPABLE_SMTP_HOST")
+    smtp_port: int = Field(default=587, alias="SCRAPABLE_SMTP_PORT")
+    smtp_username: str | None = Field(default=None, alias="SCRAPABLE_SMTP_USERNAME")
+    smtp_password: SecretStr | None = Field(default=None, alias="SCRAPABLE_SMTP_PASSWORD")
+    smtp_from: str = Field(default="Scrapable <scrapable@localhost>", alias="SCRAPABLE_SMTP_FROM")
+    smtp_starttls: bool = Field(default=True, alias="SCRAPABLE_SMTP_STARTTLS")
 
     # Network safety. Only enable private networks for local development and tests.
     allow_private_networks: bool = Field(

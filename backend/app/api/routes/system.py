@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from backend.app.api.deps import ServicesDep, SessionDep
 from backend.app.repositories import jobs as job_repo
-from backend.app.schemas.system import BrowserStatus, CapacityStatus, HealthResponse
+from backend.app.schemas.system import BrowserStatus, CapacityStatus, Features, HealthResponse
 from backend.app.services.playwright_runtime import inspect_playwright
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -27,4 +27,5 @@ async def get_health(services: ServicesDep, session: SessionDep) -> HealthRespon
             running_jobs=counts.get("running", 0),
             queued_jobs=counts.get("queued", 0),
         ),
+        features=Features(email_notifications=services.notifier.email_enabled),
     )

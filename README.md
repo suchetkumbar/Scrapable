@@ -10,6 +10,9 @@ follows pagination and infinite scroll, and turns the result into structured dat
   become a recipe in one click.
 - **Embedded data.** schema.org JSON-LD (products, articles, jobs, events) is grouped by type and
   flattened into tables.
+- **Monitors.** A page is re-scraped on a schedule and compared with the previous check: rows added,
+  removed and changed, with before and after values. Alerts go to a webhook (Slack and Discord
+  formatted) or by email.
 
 - `frontend/` - React + Vite + Tailwind app: scrape, follow live progress, browse and export results, history
 - `backend/` - FastAPI API, a Playwright scrape worker, SQLAlchemy models and Alembic migrations
@@ -39,6 +42,12 @@ follows pagination and infinite scroll, and turns the result into structured dat
 - **Live progress over Server-Sent Events.** `GET /api/scrape/jobs/{id}/events` streams status
   updates. An in-process worker wakes the stream instantly; otherwise it re-reads the database every
   second. The frontend falls back to polling if the stream fails.
+- **Monitors run on the same machinery.** The worker's maintenance loop starts due monitors. Each
+  monitor's next run is claimed with a conditional update, so several workers never double-run it, and
+  a monitor whose previous check is still running is skipped. A finished check stores a snapshot of
+  the table it watched, compares it with the previous snapshot (matching rows by a key column,
+  preferring links), and sends any alert. Monitor results stay out of the main history; each monitor
+  keeps its newest 50.
 - **Typed end to end.** The API speaks camelCase JSON. `npm run api:types` exports the OpenAPI schema
   and generates the frontend's TypeScript types, and `npm run check` fails if they drift.
 
@@ -50,6 +59,7 @@ follows pagination and infinite scroll, and turns the result into structured dat
 | `/jobs/:id` | Live progress for one scrape. Leaving the page doesn't stop the scrape; when it finishes you're taken to the result. |
 | `/r/:id` | A result, at a link you can share. Tabs cover the overview, text, links, images, tables, metadata and raw JSON, each with search. Export it as JSON, Markdown or CSV. |
 | `/history` | Every result, with search, filters by kind of site, and delete. The search lives in the URL, so it can be shared. |
+| `/monitors` | Scheduled checks. Each monitor has a timeline of checks showing what changed, plus Check now, pause and a test alert. "Monitor this page" on any result creates one. |
 | `/recipes` | Saved recipes, plus templates to start from. The editor can test a recipe on a page without adding it to your history. |
 
 On a result, the **Data** tab lists every table Scrapable found. Each one can be searched, downloaded as
@@ -128,6 +138,11 @@ automatically if Chromium is not installed.
 | `GET` `POST` | `/api/recipes` | List or create saved recipes. |
 | `GET` `PUT` `DELETE` | `/api/recipes/{id}` | Read, replace or delete a recipe. |
 | `GET` | `/api/recipes/templates` | Built-in starting points. |
+| `GET` `POST` | `/api/monitors` | List or create monitors. |
+| `GET` `PUT` `DELETE` | `/api/monitors/{id}` | Read, replace or delete a monitor (and its check history). |
+| `POST` | `/api/monitors/{id}/run` | Check now. `409` while a check is already running. |
+| `GET` | `/api/monitors/{id}/runs` | Checks, newest first, with summaries and changes (cursor pagination). |
+| `POST` | `/api/monitors/{id}/test-notification` | Send a test alert to the monitor's webhook and email. |
 
 Scrape requests accept `recipeId` (a saved recipe, copied into the job so later edits don't change
 past results) or an inline `recipe`, plus `detectLists` and `preview` (a test run kept out of
@@ -148,6 +163,10 @@ Scrapable fetches arbitrary URLs on behalf of users, so the backend treats every
   honoured between pages (capped by `SCRAPABLE_MAX_CRAWL_DELAY`).
 - **Capacity:** each worker runs at most `SCRAPABLE_MAX_CONCURRENT_JOBS` scrapes at once. There are caps
   on queued jobs and on active jobs per client, plus a per-client rate limit on job creation.
+- **Alerts can't be aimed inward.** Webhook addresses go through the same network guard as scrape
+  targets, both when saved and when sent, and redirects aren't followed.
+- **Failing monitors back off.** You get one alert after three failed checks in a row, and the
+  monitor pauses itself after ten (`SCRAPABLE_MONITOR_MAX_FAILURES`).
 - **Recipes run no code.** A recipe is only CSS selectors and attribute names. An invalid selector is
   reported on its dataset instead of failing the scrape.
 - **Errors:** only messages written for users are returned. Unexpected failures are logged

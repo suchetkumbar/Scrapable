@@ -152,6 +152,7 @@ async def complete_job(session: AsyncSession, job_id: str, response: ScrapeRespo
         pages_scraped=response.pagination.pages_scraped,
         data=response.model_dump(mode="json", by_alias=False),
         is_preview=bool(job.options.get("preview")),
+        monitor_id=job.options.get("monitor_id"),
     )
     session.add(result)
     now = utcnow()

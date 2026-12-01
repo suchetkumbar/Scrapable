@@ -1,6 +1,6 @@
 [project]
 name = "scrapable-backend"
-version = "0.5.0"
+version = "0.6.0"
 description = "FastAPI + Playwright backend for Scrapable."
 requires-python = ">=3.12"
 

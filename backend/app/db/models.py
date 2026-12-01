@@ -71,6 +71,8 @@ class ScrapeResult(Base):
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
     # Test runs from the recipe editor: hidden from history and cleaned up after a day.
     is_preview: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Results produced by a monitor stay out of the main history and are pruned per monitor.
+    monitor_id: Mapped[str | None] = mapped_column(String(36), index=True)
 
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
@@ -95,3 +97,57 @@ class Recipe(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (Index("ix_recipes_owner_id_updated_at", "owner_id", "updated_at"),)
+
+
+class Monitor(Base):
+    """A page (and optionally a recipe) re-scraped on a schedule, with alerts when it changes."""
+
+    __tablename__ = "monitors"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str | None] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(120))
+    url: Mapped[str] = mapped_column(Text)
+    recipe_id: Mapped[str | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"))
+    options: Mapped[dict[str, Any]] = mapped_column(JSON)
+    interval_minutes: Mapped[int] = mapped_column(Integer)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    key_field: Mapped[str | None] = mapped_column(String(120))
+    # The detected list a monitor follows, pinned after its first run.
+    dataset_key: Mapped[str | None] = mapped_column(Text)
+    notify_on: Mapped[str] = mapped_column(String(16), default="changes")
+    webhook_url: Mapped[str | None] = mapped_column(Text)
+    email: Mapped[str | None] = mapped_column(String(254))
+
+    next_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_change_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_status: Mapped[str | None] = mapped_column(String(16))
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (Index("ix_monitors_enabled_next_run_at", "enabled", "next_run_at"),)
+
+
+class MonitorRun(Base):
+    """One check of a monitor: the table it saw and how it differed from the previous check."""
+
+    __tablename__ = "monitor_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    monitor_id: Mapped[str] = mapped_column(ForeignKey("monitors.id", ondelete="CASCADE"))
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("scrape_jobs.id", ondelete="SET NULL"))
+    result_id: Mapped[str | None] = mapped_column(ForeignKey("scrape_results.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Snapshot of the watched table, so comparisons survive results being deleted from history.
+    snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    diff: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    notification_status: Mapped[str | None] = mapped_column(String(16))
+    notification_error: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_monitor_runs_monitor_id_started_at", "monitor_id", "started_at"),)

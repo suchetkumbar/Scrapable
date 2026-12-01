@@ -9,6 +9,7 @@ from backend.app.core.config import Settings
 from backend.app.db.database import Database
 from backend.app.db.migrate import upgrade_to_head
 from backend.app.services.job_events import JobEventHub
+from backend.app.services.notifications import Notifier
 from backend.app.services.rate_limit import SlidingWindowRateLimiter
 from backend.app.services.url_safety import UrlGuard
 from backend.app.services.worker import ScrapeWorker
@@ -21,6 +22,7 @@ class AppServices:
     guard: UrlGuard
     events: JobEventHub
     job_rate_limiter: SlidingWindowRateLimiter
+    notifier: Notifier
     worker: ScrapeWorker | None = None
 
     async def start(self) -> None:
@@ -33,6 +35,7 @@ class AppServices:
     async def shutdown(self) -> None:
         if self.worker is not None:
             await asyncio.to_thread(self.worker.stop)
+        await self.notifier.aclose()
         await self.db.dispose()
 
 
@@ -40,10 +43,12 @@ def build_services(settings: Settings, *, worker: ScrapeWorker | None = None) ->
     events = JobEventHub()
     if worker is None and settings.run_worker:
         worker = ScrapeWorker(settings, on_change=events.notify_threadsafe)
+    guard = UrlGuard(allow_private=settings.allow_private_networks)
     return AppServices(
         settings=settings,
         db=Database(settings.database_url),
-        guard=UrlGuard(allow_private=settings.allow_private_networks),
+        guard=guard,
+        notifier=Notifier(settings, guard),
         events=events,
         job_rate_limiter=SlidingWindowRateLimiter(limit=settings.job_rate_limit_per_minute),
         worker=worker,

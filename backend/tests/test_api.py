@@ -41,7 +41,8 @@ def create(client: TestClient, url: str = "https://example.com/", **extra) -> di
 
 def test_health_shape(client: TestClient) -> None:
     body = client.get("/api/system/health").json()
-    assert set(body) == {"service", "status", "version", "timestamp", "browser", "capacity"}
+    assert set(body) == {"service", "status", "version", "timestamp", "browser", "capacity", "features"}
+    assert body["features"] == {"emailNotifications": False}
     assert set(body["capacity"]) == {"maxConcurrentJobs", "runningJobs", "queuedJobs"}
 
 

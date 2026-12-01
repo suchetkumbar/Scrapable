@@ -156,6 +156,8 @@ class StoredResultResponse(ApiModel):
     id: str
     job_id: str
     created_at: datetime
+    recipe_id: str | None = Field(default=None, description="The saved recipe this scrape used, if any.")
+    monitor_id: str | None = Field(default=None, description="The monitor that produced this result, if any.")
     result: ScrapeResponse
 
 

@@ -45,10 +45,13 @@ async def get_result(result_id: str, session: SessionDep) -> StoredResultRespons
     stored = await job_repo.get_result(session, result_id)
     if stored is None:
         raise HTTPException(status_code=404, detail=RESULT_NOT_FOUND)
+    job = await job_repo.get_job(session, stored.job_id)
     return StoredResultResponse(
         id=stored.id,
         job_id=stored.job_id,
         created_at=stored.created_at,
+        recipe_id=job.options.get("recipe_id") if job else None,
+        monitor_id=stored.monitor_id,
         result=ScrapeResponse.model_validate(stored.data),
     )
 

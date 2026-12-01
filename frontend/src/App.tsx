@@ -15,6 +15,9 @@ const JobPage = lazy(() => import("@/pages/JobPage"));
 const ResultPage = lazy(() => import("@/pages/ResultPage"));
 const RecipesPage = lazy(() => import("@/pages/RecipesPage"));
 const RecipeEditorPage = lazy(() => import("@/pages/RecipeEditorPage"));
+const MonitorsPage = lazy(() => import("@/pages/MonitorsPage"));
+const MonitorFormPage = lazy(() => import("@/pages/MonitorFormPage"));
+const MonitorDetailPage = lazy(() => import("@/pages/MonitorDetailPage"));
 
 const App = () => {
   // One client per mounted app keeps caches isolated (notably between tests).
@@ -38,6 +41,10 @@ const App = () => {
                 <Route path="recipes" element={<RecipesPage />} />
                 <Route path="recipes/new" element={<RecipeEditorPage />} />
                 <Route path="recipes/:recipeId" element={<RecipeEditorPage />} />
+                <Route path="monitors" element={<MonitorsPage />} />
+                <Route path="monitors/new" element={<MonitorFormPage />} />
+                <Route path="monitors/:monitorId" element={<MonitorDetailPage />} />
+                <Route path="monitors/:monitorId/edit" element={<MonitorFormPage />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>

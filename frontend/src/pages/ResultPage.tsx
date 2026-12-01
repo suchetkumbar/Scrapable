@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, RotateCw, Trash2 } from "lucide-react";
+import { BellPlus, Link2, RotateCw, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -51,10 +51,26 @@ export default function ResultPage() {
     );
   }
 
-  return <ResultView id={query.data.id} createdAt={query.data.createdAt} result={query.data.result} />;
+  return (
+    <ResultView
+      id={query.data.id}
+      createdAt={query.data.createdAt}
+      recipeId={query.data.recipeId ?? null}
+      monitorId={query.data.monitorId ?? null}
+      result={query.data.result}
+    />
+  );
 }
 
-function ResultView({ id, createdAt, result }: { id: string; createdAt: string; result: ScrapeResult }) {
+interface ResultViewProps {
+  id: string;
+  createdAt: string;
+  recipeId: string | null;
+  monitorId: string | null;
+  result: ScrapeResult;
+}
+
+function ResultView({ id, createdAt, recipeId, monitorId, result }: ResultViewProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const remove = useMutation({
@@ -124,6 +140,24 @@ function ResultView({ id, createdAt, result }: { id: string; createdAt: string; 
             <RotateCw aria-hidden="true" />
             Scrape again
           </Link>
+          {monitorId ? (
+            <Link to={`/monitors/${monitorId}`} className={buttonClasses("secondary")}>
+              <BellPlus aria-hidden="true" />
+              Open its monitor
+            </Link>
+          ) : (
+            <Link
+              to={`/monitors/new?${new URLSearchParams({
+                url: result.url,
+                name: `Changes on ${result.title}`.slice(0, 120),
+                ...(recipeId ? { recipe: recipeId } : {}),
+              })}`}
+              className={buttonClasses("secondary")}
+            >
+              <BellPlus aria-hidden="true" />
+              Monitor this page
+            </Link>
+          )}
           <ConfirmDialog
             title="Delete this result?"
             description="It will be removed from your history and its link will stop working."
