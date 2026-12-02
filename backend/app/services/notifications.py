@@ -64,8 +64,15 @@ class Alert:
 
 
 class Notifier:
-    def __init__(self, settings: Settings, guard: UrlGuard, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        guard: UrlGuard,
+        client: httpx.AsyncClient | None = None,
+        proxy_url: str | None = None,
+    ) -> None:
         self.settings = settings
+        self.proxy_url = proxy_url
         self._guard = guard
         self._client = client
 
@@ -94,7 +101,9 @@ class Notifier:
             return f"Webhook address refused: {exc}"
 
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=WEBHOOK_TIMEOUT_SECONDS, follow_redirects=False)
+            self._client = httpx.AsyncClient(
+                timeout=WEBHOOK_TIMEOUT_SECONDS, follow_redirects=False, proxy=self.proxy_url
+            )
         try:
             response = await self._client.post(
                 url,
@@ -103,6 +112,8 @@ class Notifier:
             )
         except httpx.HTTPError as exc:
             return f"Webhook request failed: {exc.__class__.__name__}"
+        if response.headers.get("x-scrapable-egress") == "blocked":
+            return "Webhook address refused: it resolves to a private or internal address"
         if not response.is_success:
             return f"Webhook responded with HTTP {response.status_code}"
         return "sent"

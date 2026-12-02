@@ -10,6 +10,7 @@ import httpx
 from backend.app.core.config import Settings
 from backend.app.db.database import Database
 from backend.app.db.migrate import upgrade_to_head
+from backend.app.services.egress_proxy import EgressProxy
 from backend.app.services.job_events import JobEventHub
 from backend.app.services.notifications import Notifier
 from backend.app.services.rate_limit import SlidingWindowRateLimiter
@@ -29,11 +30,16 @@ class AppServices:
     login_ip_rate_limiter: SlidingWindowRateLimiter
     http: httpx.AsyncClient
     worker: ScrapeWorker | None = None
+    egress: EgressProxy | None = None
 
     async def start(self) -> None:
         if self.settings.auto_migrate:
             await asyncio.to_thread(upgrade_to_head, self.settings.database_url)
         self.events.bind(asyncio.get_running_loop())
+        if self.settings.egress_proxy and self.egress is None:
+            # Test alerts are sent from the API process, so it gets its own egress proxy too.
+            self.egress = EgressProxy(allow_private=self.settings.allow_private_networks)
+            self.notifier.proxy_url = await self.egress.start()
         if self.worker is not None:
             await asyncio.to_thread(self.worker.start)
 
@@ -42,6 +48,9 @@ class AppServices:
             await asyncio.to_thread(self.worker.stop)
         await self.notifier.aclose()
         await self.http.aclose()
+        if self.egress is not None:
+            await self.egress.close()
+            self.egress = None
         await self.db.dispose()
 
 
@@ -52,7 +61,7 @@ def build_services(settings: Settings, *, worker: ScrapeWorker | None = None) ->
     guard = UrlGuard(allow_private=settings.allow_private_networks)
     return AppServices(
         settings=settings,
-        db=Database(settings.database_url),
+        db=Database(settings.database_url, pooled=settings.database_pool),
         guard=guard,
         notifier=Notifier(settings, guard),
         events=events,

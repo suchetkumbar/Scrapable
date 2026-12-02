@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 
 from backend.app.api.router import api_router
 from backend.app.core.config import Settings, get_settings
+from backend.app.core.observability import RequestIdMiddleware, configure_logging, configure_sentry
+from backend.app.core.web import SecurityHeadersMiddleware, mount_frontend
 from backend.app.services.runtime import AppServices, build_services
 
 logger = logging.getLogger("backend.app")
@@ -15,11 +17,8 @@ logger = logging.getLogger("backend.app")
 
 def create_app(settings: Settings | None = None, services: AppServices | None = None) -> FastAPI:
     settings = settings or get_settings()
-    logging.basicConfig(
-        level=settings.log_level.upper(),
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-    )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    configure_logging(settings)
+    configure_sentry(settings, component="api")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -58,16 +57,23 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse(status_code=500, content={"detail": "An unexpected server error occurred."})
 
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.cookie_secure)
+    app.add_middleware(RequestIdMiddleware)
+
     app.include_router(api_router, prefix=settings.api_prefix)
 
-    @app.get("/", include_in_schema=False)
-    def root() -> dict[str, str]:
-        return {
-            "service": settings.app_name,
-            "status": "ok",
-            "health": f"{settings.api_prefix}/system/health",
-            "docs": "/docs",
-        }
+    if settings.static_dir:
+        mount_frontend(app, settings.static_dir)
+    else:
+
+        @app.get("/", include_in_schema=False)
+        def root() -> dict[str, str]:
+            return {
+                "service": settings.app_name,
+                "status": "ok",
+                "health": f"{settings.api_prefix}/system/health",
+                "docs": "/docs",
+            }
 
     return app
 

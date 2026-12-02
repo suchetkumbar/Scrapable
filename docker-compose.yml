@@ -1,0 +1,47 @@
+# The full stack on Postgres: `docker compose up --build`, then open http://localhost:8000.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: scrapable
+      POSTGRES_PASSWORD: scrapable
+      POSTGRES_DB: scrapable
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scrapable"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    environment: &env
+      DATABASE_URL: postgresql://scrapable:scrapable@db:5432/scrapable
+      SCRAPABLE_PUBLIC_URL: http://localhost:8000
+      SCRAPABLE_ALLOWED_ORIGINS: http://localhost:8000
+      # The worker runs as its own service below.
+      SCRAPABLE_RUN_WORKER: "false"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["python", "-m", "backend.app.worker"]
+    environment:
+      <<: *env
+      # The app service runs migrations on start-up.
+      SCRAPABLE_AUTO_MIGRATE: "false"
+    healthcheck:
+      disable: true
+    # Chromium needs more shared memory than Docker's 64 MB default for large pages.
+    shm_size: 1gb
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  pgdata:

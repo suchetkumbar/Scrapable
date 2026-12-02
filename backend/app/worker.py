@@ -7,20 +7,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
 import signal
 import sys
 
 from backend.app.core.config import get_settings
+from backend.app.core.observability import configure_logging, configure_sentry
 from backend.app.db.migrate import upgrade_to_head
 from backend.app.services.worker import ScrapeWorker
 
 
 async def main() -> None:
     settings = get_settings()
-    logging.basicConfig(
-        level=settings.log_level.upper(), format="%(asctime)s %(levelname)s [%(name)s] %(message)s"
-    )
+    configure_logging(settings)
+    configure_sentry(settings, component="worker")
     if settings.auto_migrate:
         await asyncio.to_thread(upgrade_to_head, settings.database_url)
 

@@ -24,8 +24,16 @@ class BrowserPool:
     browser is restarted the next time it is idle.
     """
 
-    def __init__(self, browser_name: str, *, recycle_after: int = 200, headless: bool = True) -> None:
+    def __init__(
+        self,
+        browser_name: str,
+        *,
+        recycle_after: int = 200,
+        headless: bool = True,
+        proxy_url: str | None = None,
+    ) -> None:
         self.browser_name = browser_name
+        self._proxy_url = proxy_url
         self._recycle_after = recycle_after
         self._headless = headless
         self._playwright: Playwright | None = None
@@ -75,7 +83,11 @@ class BrowserPool:
             browser_type = getattr(self._playwright, self.browser_name, None)
             if browser_type is None:
                 raise PlaywrightUnavailableError(f"Unsupported browser '{self.browser_name}'.")
-            return await browser_type.launch(headless=self._headless)
+            proxy = {"server": self._proxy_url} if self._proxy_url else None
+            # Containers ship a tiny /dev/shm, which crashes Chromium on large pages.
+            return await browser_type.launch(
+                headless=self._headless, proxy=proxy, args=["--disable-dev-shm-usage"]
+            )
         except (PlaywrightError, OSError, NotImplementedError) as exc:
             logger.exception("Failed to launch %s", self.browser_name)
             raise PlaywrightUnavailableError(

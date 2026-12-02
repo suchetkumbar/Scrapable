@@ -3,11 +3,11 @@ import { ThemeProvider } from "next-themes";
 import { lazy, Suspense, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 
+import { IndexRoute } from "@/components/auth/IndexRoute";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { AppShell } from "@/components/layout/AppShell";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import HomePage from "@/pages/HomePage";
 import NotFound from "@/pages/NotFound";
 
 // The home page loads eagerly; other routes are split into their own chunks.
@@ -39,8 +39,8 @@ const App = () => {
               <Route element={<AppShell />}>
                 <Route path="login" element={<AuthPage mode="login" />} />
                 <Route path="signup" element={<AuthPage mode="signup" />} />
+                <Route index element={<IndexRoute />} />
                 <Route element={<RequireAuth />}>
-                <Route index element={<HomePage />} />
                 <Route path="history" element={<HistoryPage />} />
                 <Route path="jobs/:jobId" element={<JobPage />} />
                 <Route path="r/:resultId" element={<ResultPage />} />

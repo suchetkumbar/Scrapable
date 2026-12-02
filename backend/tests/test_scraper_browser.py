@@ -71,7 +71,7 @@ async def test_robots_disallow_blocks_scrape(site_url: str, fixture_deps: Scrape
 
 
 async def test_redirect_to_blocked_host_is_stopped(site_url: str, fixture_deps: ScraperDeps) -> None:
-    with pytest.raises(UnsafeTargetError, match="redirected"):
+    with pytest.raises(UnsafeTargetError, match="private or internal"):
         await scrape_page(ScrapeRequest(url=f"{site_url}/redirect-to-blocked", **FAST), fixture_deps)
 
 

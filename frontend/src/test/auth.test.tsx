@@ -164,3 +164,16 @@ describe("account page", () => {
     expect(api.calls).toContain("DELETE /account");
   });
 });
+
+describe("landing page", () => {
+  it("greets signed-out visitors at / instead of redirecting", async () => {
+    mockApi(signedOut);
+    renderApp("/");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Turn any web page into a table you can watch." })
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Create a free account" })[0]).toHaveAttribute("href", "/signup");
+    expect(window.location.pathname).toBe("/");
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+  });
+});

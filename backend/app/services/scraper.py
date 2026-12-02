@@ -7,7 +7,7 @@ import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, Route
@@ -16,6 +16,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from backend.app.schemas.scrape import PaginationCandidate, PaginationMode, ScrapeRequest, ScrapeResponse
 from backend.app.services.browser_pool import BrowserPool
 from backend.app.services.dataset_script import DATASET_SCRIPT
+from backend.app.services.egress_proxy import BLOCKED_HEADER, EgressProxy
 from backend.app.services.errors import (
     BlockedAccessError,
     PageFetchError,
@@ -106,6 +107,7 @@ class ScraperDeps:
     guard: UrlGuard
     robots: RobotsChecker
     max_crawl_delay_seconds: float = 10.0
+    egress: EgressProxy | None = None
 
 
 @dataclass
@@ -299,7 +301,15 @@ async def _guard_route(route: Route, run: _Run) -> None:
         try:
             response = await route.fetch(max_redirects=0, timeout=run.request.timeout_ms)
         except PlaywrightError:
-            await route.abort("failed")
+            # An HTTPS tunnel the egress proxy refused surfaces here as a connection error.
+            host = urlsplit(request.url).hostname or ""
+            if run.deps.egress is not None and run.deps.egress.was_blocked(host):
+                await block(request.url)
+            else:
+                await route.abort("failed")
+            return
+        if response.headers.get(BLOCKED_HEADER) == "blocked":
+            await block(request.url)
             return
 
         location = response.headers.get("location")
@@ -324,6 +334,8 @@ async def _capture_snapshot(run: _Run, page: Page, url: str, page_number: int) -
         page_number - 1,
     )
     robots = await deps.robots.check(url)
+    if robots.status.startswith("unreachable_unsafe"):
+        raise UnsafeTargetError("The site led to a private or internal address, so the scrape was stopped.")
     if not robots.allowed:
         reason = (
             "robots.txt could not be fetched, so the site is treated as off-limits"
@@ -344,7 +356,7 @@ async def _capture_snapshot(run: _Run, page: Page, url: str, page_number: int) -
     except PlaywrightError as exc:
         if run.guard_state.blocked_navigation_urls:
             raise UnsafeTargetError(
-                "The page redirected to a private or internal address, so the scrape was stopped."
+                "The page led to a private or internal address, so the scrape was stopped."
             ) from exc
         raise PageFetchError(message=f"The page could not be loaded: {url}", status_code=502) from exc
 

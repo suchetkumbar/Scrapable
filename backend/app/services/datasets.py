@@ -111,6 +111,7 @@ def recipe_dataset(recipe: RecipeSpec, raw: dict[str, Any]) -> Dataset:
 
 def detected_datasets(raw_groups: list[Any]) -> list[Dataset]:
     datasets: list[Dataset] = []
+    labels: Counter[str] = Counter()
     for group in raw_groups:
         if not isinstance(group, dict) or not group.get("itemSelector"):
             continue
@@ -132,10 +133,14 @@ def detected_datasets(raw_groups: list[Any]) -> list[Dataset]:
             if isinstance(row, list)
         ]
         selector = str(group["itemSelector"])
+        label = f"{humanize(_group_name(str(group.get('signature') or selector)))} list"
+        labels[label] += 1
+        if labels[label] > 1:
+            label = f"{label} {labels[label]}"  # Two "Item list"s would be hard to tell apart.
         datasets.append(
             Dataset(
                 key=f"list:{selector}",
-                label=f"{humanize(_group_name(str(group.get('signature') or selector)))} list",
+                label=label,
                 source="detected",
                 item_selector=selector,
                 columns=columns,

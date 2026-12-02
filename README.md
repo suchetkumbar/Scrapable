@@ -1,219 +1,204 @@
 # Scrapable
 
-Scrapable renders any public web page in a real headless browser, classifies what kind of site it is,
-follows pagination and infinite scroll, and turns the result into structured data:
+**Turn any web page into a table you can watch.** Scrapable opens pages in a real browser, finds the
+repeated items on them, lets you save exactly what to extract, and tells you when it changes.
 
-- **Automatic lists.** It finds repeated items on a page (quotes, product cards, listings), works out
-  their fields, and returns them as a table. Navigation menus are kept out of the way.
-- **Recipes.** You choose exactly what to extract with CSS selectors: one row per item, one column per
-  field. Save a recipe for a site and every scrape of it returns the same table. A detected list can
-  become a recipe in one click.
-- **Embedded data.** schema.org JSON-LD (products, articles, jobs, events) is grouped by type and
-  flattened into tables.
-- **Accounts and an API.** Everyone has their own scrapes, recipes and monitors. Sign in with email
-  and password, or with GitHub. Scripts use API keys against the same REST API the app uses.
-- **Monitors.** A page is re-scraped on a schedule and compared with the previous check: rows added,
-  removed and changed, with before and after values. Alerts go to a webhook (Slack and Discord
-  formatted) or by email.
+![Scrapable's landing page: a book listing with its titles and prices highlighted, beside the table extracted from it](docs/screenshots/landing.png)
 
-- `frontend/` - React + Vite + Tailwind app: scrape, follow live progress, browse and export results, history
-- `backend/` - FastAPI API, a Playwright scrape worker, SQLAlchemy models and Alembic migrations
-- `shared/` - the OpenAPI contract the frontend's TypeScript types are generated from
-- `scripts/` - cross-platform Node helpers used by the npm scripts
+## What it does
+
+- **Scrapes like a person would.** Pages render in headless Chromium, so JavaScript-heavy sites work.
+  Pagination (next links, numbered pages, infinite scroll) is followed up to a limit you choose, and
+  robots.txt and crawl delays are respected.
+- **Finds the data automatically.** Repeated items such as product cards, quotes and listings are
+  detected along with their fields. Embedded schema.org data becomes tables too. Each page is also
+  classified (shop, blog, docs, jobs...) with the signals behind the decision.
+- **Recipes for exact control.** Choose the items and fields with CSS selectors, test on a live page,
+  and save. A detected list becomes a recipe in one click.
+- **Monitors.** Re-check a page on a schedule and see what changed: rows added, removed, and edited
+  values with before and after. Alerts go to Slack, Discord, any webhook, or email.
+- **Accounts and an API.** Every account has its own data. The REST API behind the app is open to
+  scripts through API keys, with interactive docs at `/docs`.
+- **Exports.** CSV, JSON or Markdown, for a whole page or a single table.
+
+| Result with detected data | Monitor timeline |
+| --- | --- |
+| ![A result page showing the Data tab with 40 books detected across 2 pages](docs/screenshots/result-data.png) | ![A monitor's checks, with the changes between two checks expanded](docs/screenshots/monitor.png) |
+
+| Recipe editor with a live test | Dark mode |
+| --- | --- |
+| ![The recipe editor matching books on a test page](docs/screenshots/recipe.png) | ![A quotes result page in dark mode](docs/screenshots/result-dark.png) |
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    Browser["Browser (React app)"] -- "REST + Server-Sent Events" --> API["FastAPI API"]
+    Scripts["Scripts (API keys)"] -- REST --> API
+    API -- "jobs, results, recipes, monitors" --> DB[("Postgres / SQLite")]
+    Worker["Scrape worker"] -- "claim jobs, write progress" --> DB
+    Worker --> Chromium["Chromium (Playwright)"]
+    Chromium -- "every request" --> Egress["Egress proxy: public IPs only"]
+    Worker -- "robots.txt, alerts" --> Egress
+    Egress --> Web(("The web"))
 ```
- Browser ──HTTP──▶ FastAPI ──insert job──▶ Database (jobs + results) ◀──claim / progress── Scrape worker
-    ▲                 │                         ▲                                            │
-    └──SSE progress───┘◀──────── re-reads ──────┘                       Playwright (one browser,
-                                                                        one context per scrape)
-```
 
-- **The database is the queue.** `POST /api/scrape/jobs` inserts a row. Workers claim the oldest queued
-  job with a conditional `UPDATE`, so several workers never take the same job.
-- **Leases make work crash-safe.** A running job's lease is renewed by a heartbeat. If a worker dies,
-  the lease expires and the job is queued again; after `SCRAPABLE_JOB_MAX_ATTEMPTS` it fails. A
-  graceful shutdown puts running jobs straight back in the queue.
-- **The worker has its own event loop.** By default it runs in a background thread of the API process.
-  It can also run as a separate process (`npm run dev:worker` with `SCRAPABLE_RUN_WORKER=false`), and
-  nothing else changes. A separate loop also lets Playwright run under `uvicorn --reload` on Windows.
-- **One browser, many contexts.** A single Chromium instance is reused. Each scrape gets an isolated
-  context. The browser is relaunched if it crashes and recycled every `SCRAPABLE_BROWSER_RECYCLE_AFTER`
-  scrapes.
-- **Live progress over Server-Sent Events.** `GET /api/scrape/jobs/{id}/events` streams status
-  updates. An in-process worker wakes the stream instantly; otherwise it re-reads the database every
-  second. The frontend falls back to polling if the stream fails.
-- **Monitors run on the same machinery.** The worker's maintenance loop starts due monitors. Each
-  monitor's next run is claimed with a conditional update, so several workers never double-run it, and
-  a monitor whose previous check is still running is skipped. A finished check stores a snapshot of
-  the table it watched, compares it with the previous snapshot (matching rows by a key column,
-  preferring links), and sends any alert. Monitor results stay out of the main history; each monitor
-  keeps its newest 50.
-- **Typed end to end.** The API speaks camelCase JSON. `npm run api:types` exports the OpenAPI schema
-  and generates the frontend's TypeScript types, and `npm run check` fails if they drift.
+- **The database is the queue.** Creating a scrape inserts a row; workers claim jobs with a
+  conditional `UPDATE`, so any number of workers can run without double-processing. Running jobs hold
+  a lease renewed by a heartbeat, so a crashed worker's jobs are picked up again.
+- **The worker runs on its own event loop.** It sits in a thread of the API process during
+  development, or as a separate process or container in production, with no code change.
+- **One browser, isolated contexts.** A single Chromium serves many scrapes, each in its own
+  context. It's relaunched after a crash and recycled periodically.
+- **Live progress** streams over Server-Sent Events. An in-process worker wakes the stream instantly;
+  across processes the stream re-reads the database every second.
+- **Monitors** are scheduled by the same workers. Each check stores a snapshot of the table it
+  watched and a diff against the previous one.
+- **Typed end to end.** The frontend's TypeScript types are generated from the API's OpenAPI schema,
+  and CI fails if they drift.
 
-## Accounts
+**Stack:** Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic, Playwright, Postgres or SQLite ·
+React 18, TypeScript, Vite, TanStack Query, Tailwind, Radix · pytest, Vitest, Ruff, mypy, ESLint ·
+Docker, GitHub Actions, Fly.io.
 
-Sign up at `/signup`. **The first account created on a server takes ownership of any data that
-existed before accounts were added.** After that, each account only ever sees its own data;
-someone else's resources return 404 rather than 403, so their existence isn't revealed.
+## Run it
 
-| Page | What it's for |
-| --- | --- |
-| `/login`, `/signup` | Email and password, plus "Continue with GitHub" when it's configured. |
-| `/account` | Profile, usage against quotas, API keys, password, and account deletion. |
-
-### Using the API
-
-Create a key under **Account > API keys** (it's shown once), then:
+### With Docker
 
 ```bash
-curl -X POST http://127.0.0.1:5173/api/scrape/jobs   -H "Authorization: Bearer sk_scr_..."   -H "Content-Type: application/json"   -d '{"url": "https://books.toscrape.com/", "paginationMode": "all", "pageLimit": 2}'
+docker compose up --build
 ```
 
-The interactive reference is at `/docs`. Choose **Authorize** there and paste a key to try requests.
+Open http://localhost:8000 and create an account. Compose runs Postgres, the API (which also serves
+the app) and a separate scrape worker.
 
-## Using the app
+### For development
 
-| Page | What it's for |
-| --- | --- |
-| `/` | Paste an address, choose how many pages to follow, and scrape. Your options are remembered. Below the form are scrapes still in progress and your most recent results. |
-| `/jobs/:id` | Live progress for one scrape. Leaving the page doesn't stop the scrape; when it finishes you're taken to the result. |
-| `/r/:id` | A result, at a link you can share. Tabs cover the overview, text, links, images, tables, metadata and raw JSON, each with search. Export it as JSON, Markdown or CSV. |
-| `/history` | Every result, with search, filters by kind of site, and delete. The search lives in the URL, so it can be shared. |
-| `/monitors` | Scheduled checks. Each monitor has a timeline of checks showing what changed, plus Check now, pause and a test alert. "Monitor this page" on any result creates one. |
-| `/recipes` | Saved recipes, plus templates to start from. The editor can test a recipe on a page without adding it to your history. |
-
-On a result, the **Data** tab lists every table Scrapable found. Each one can be searched, downloaded as
-CSV or JSON, or saved as a recipe. When you paste an address for a site that has a saved recipe, the
-scrape form suggests it.
-
-History is shared by everyone using one Scrapable server until accounts arrive.
-
-## Prerequisites
-
-- Node.js 22+ and npm 10+
-- Python 3.12+ (set `SCRAPABLE_PYTHON` if it is not on your `PATH` as `py -3.12`, `python3.12` or `python3`)
-
-## First-time setup
+Requirements: Node.js 22+, Python 3.12+.
 
 ```bash
-cp .env.example .env          # PowerShell: Copy-Item .env.example .env
-npm install                   # frontend + workspace tooling
-npm run setup:backend         # creates backend/.venv and installs Python deps
-npm run setup:playwright      # downloads Chromium for Playwright (add -- --with-deps on Linux)
-```
-
-## Run
-
-```bash
+cp .env.example .env            # PowerShell: Copy-Item .env.example .env
+npm install
+npm run setup:backend           # creates backend/.venv
+npm run setup:playwright        # downloads Chromium (add -- --with-deps on Linux)
 npm run dev
 ```
 
 | Service | URL |
 | --- | --- |
-| Frontend | http://127.0.0.1:5173 |
+| App (Vite, hot reload) | http://127.0.0.1:5173 |
 | API | http://127.0.0.1:8000/api |
-| API docs (OpenAPI) | http://127.0.0.1:8000/docs |
-| Health | http://127.0.0.1:8000/api/system/health |
+| API reference | http://127.0.0.1:5173/docs |
 
-`npm run dev:frontend` and `npm run dev:backend` start each side on its own.
+Development uses SQLite at `backend/data/scrapable.db`. **The first account created on a server
+takes ownership of any data that existed before accounts were added.**
 
 ## Quality checks
 
 | Command | What it does |
 | --- | --- |
 | `npm run check` | Everything below, then a production build |
-| `npm run lint` | ESLint (frontend) + Ruff lint and format check (backend) |
-| `npm run typecheck` | `tsc` in strict mode + mypy |
-| `npm test` | Vitest (frontend) + pytest (backend) |
-| `npm run test:backend -- -m "not browser"` | Backend tests without launching Chromium |
-| `npm run format` | Auto-fix and format backend code |
-| `npm run api:types` | Regenerate `shared/openapi.json` and the frontend API types |
-| `npm run db:migrate` | Apply database migrations (also done automatically at startup) |
-| `npm run dev:worker` | Run a scrape worker as its own process |
+| `npm run lint` | ESLint + Ruff (lint and format) |
+| `npm run typecheck` | `tsc --strict` + mypy |
+| `npm test` | Vitest + pytest (including real-browser tests against a local fixture site) |
+| `npm run api:check` | Fails if the generated API types are out of date (`npm run api:types` fixes it) |
+
+Backend tests run on SQLite by default. To run them on Postgres:
+`SCRAPABLE_TEST_DATABASE_URL=postgresql+asyncpg://user@host:5432/postgres npm run test:backend`.
+Each test gets its own database cloned from a migrated template. CI runs both, builds the Docker
+image, and smoke-tests it.
 
 ### Changing the database schema
 
-1. Edit the models in `backend/app/db/models.py`.
-2. Generate a migration:
-   `backend/.venv/Scripts/python -m alembic -c backend/alembic.ini revision --autogenerate -m "describe it"`
-   (`backend/.venv/bin/python` on macOS/Linux).
-3. Review the file in `backend/migrations/versions/`. `test_migrations_match_models` fails if the
-   models and migrations disagree.
+Edit `backend/app/db/models.py`, then generate and review a migration:
 
-Backend browser tests run against a local fixture site in `backend/tests/fixtures/site` and are skipped
-automatically if Chromium is not installed.
+```bash
+backend/.venv/Scripts/python -m alembic -c backend/alembic.ini revision --autogenerate -m "describe it"
+```
+
+(`backend/.venv/bin/python` on macOS and Linux.) `test_migrations_match_models` fails if models and
+migrations disagree.
+
+## Deploy
+
+See **[docs/DEPLOY.md](docs/DEPLOY.md)** for Fly.io: one image, separate `app` and `worker` process
+groups, managed Postgres, and migrations as a release step. The same image runs anywhere Docker does.
+
+## Security
+
+Scrapable fetches URLs that users choose, so it treats every URL as hostile.
+
+- **No requests to private networks (SSRF).** Targets, every redirect hop, robots.txt, every
+  sub-request a page makes, and webhook addresses must resolve only to public IPs. All outbound
+  traffic goes through a local egress proxy that resolves each name once, refuses private,
+  loopback, link-local and cloud-metadata addresses, and connects to exactly the address it checked.
+  That closes the DNS-rebinding gap between checking a name and connecting to it.
+- **Recipes run no code.** They are only CSS selectors and attribute names.
+- **Accounts.** Passwords are hashed with scrypt. Session tokens and API keys are random 256-bit
+  secrets, and only their SHA-256 is stored. Cookies are HttpOnly, SameSite=Lax and Secure in
+  production. Cookie-authenticated writes need an `X-Requested-With` header, which blocks cross-site
+  request forgery. Sign-in attempts are throttled, and unknown emails and wrong passwords are
+  indistinguishable. Other people's data returns 404.
+- **Fair use.** robots.txt (RFC 9309) and `Crawl-delay` are honoured. Every account has rate limits,
+  a daily scrape quota, and concurrency caps.
+- **Headers.** The app ships a strict Content-Security-Policy, `X-Frame-Options: DENY`, nosniff,
+  and HSTS when served over HTTPS. Errors returned to users never include internals; each response
+  carries an `X-Request-ID` that ties it to the server logs.
 
 ## API
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `POST` | `/api/scrape/jobs` | Queue a scrape. Returns `202` with the job and a `Location` header. |
-| `GET` | `/api/scrape/jobs/{id}` | Job status and progress, including the result once complete. |
-| `POST` | `/api/scrape/jobs/{id}/cancel` | Cancel a queued or running job. |
-| `GET` | `/api/scrape/jobs/{id}/events` | Server-Sent Events: `status` events, then `end`. |
-| `GET` | `/api/scrape/jobs` | Jobs that are queued or running, newest first. |
-| `GET` | `/api/results` | History: search (`q`), `category` filter, cursor pagination, category counts. |
-| `GET` | `/api/results/{id}` | A stored result (stays available after the job finishes). |
-| `DELETE` | `/api/results/{id}` | Delete a result and the job that produced it. |
-| `GET` `POST` | `/api/recipes` | List or create saved recipes. |
-| `GET` `PUT` `DELETE` | `/api/recipes/{id}` | Read, replace or delete a recipe. |
-| `GET` | `/api/recipes/templates` | Built-in starting points. |
-| `GET` `POST` | `/api/monitors` | List or create monitors. |
-| `GET` `PUT` `DELETE` | `/api/monitors/{id}` | Read, replace or delete a monitor (and its check history). |
-| `POST` | `/api/monitors/{id}/run` | Check now. `409` while a check is already running. |
-| `GET` | `/api/monitors/{id}/runs` | Checks, newest first, with summaries and changes (cursor pagination). |
-| `POST` | `/api/monitors/{id}/test-notification` | Send a test alert to the monitor's webhook and email. |
+Create a key under **Account > API keys**, then:
 
-Scrape requests accept `recipeId` (a saved recipe, copied into the job so later edits don't change
-past results) or an inline `recipe`, plus `detectLists` and `preview` (a test run kept out of
-history and deleted after a day). Every result has a `datasets` array.
-| `GET` | `/api/system/health` | Service status, browser availability and capacity (no sign-in needed). |
-| `POST` | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout` | Session sign-up, sign-in and sign-out (sets an HttpOnly cookie). |
-| `GET` | `/api/auth/me`, `/api/auth/providers` | The signed-in account; which sign-in methods are available. |
-| `PATCH` `DELETE` | `/api/account` | Update the profile; delete the account and all of its data. |
-| `POST` | `/api/account/password` | Change the password (signs out other sessions). |
-| `GET` `POST` `DELETE` | `/api/account/api-keys` | List, create (browser sessions only) and revoke API keys. |
-| `GET` | `/api/account/usage` | Usage against the account's quotas. |
+```bash
+curl -X POST http://127.0.0.1:5173/api/scrape/jobs \
+  -H "Authorization: Bearer sk_scr_..." \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://books.toscrape.com/", "paginationMode": "all", "pageLimit": 2}'
+```
 
-Every other endpoint needs a session cookie or an API key.
+| Area | Endpoints |
+| --- | --- |
+| Scraping | `POST /api/scrape/jobs`, `GET /api/scrape/jobs`, `GET /api/scrape/jobs/{id}`, `GET /api/scrape/jobs/{id}/events` (SSE), `POST /api/scrape/jobs/{id}/cancel` |
+| Results | `GET /api/results` (search, filters, cursor pagination), `GET` and `DELETE /api/results/{id}` |
+| Recipes | `GET` and `POST /api/recipes`, `GET`, `PUT` and `DELETE /api/recipes/{id}`, `GET /api/recipes/templates` |
+| Monitors | `GET` and `POST /api/monitors`, `GET`, `PUT` and `DELETE /api/monitors/{id}`, `POST /api/monitors/{id}/run`, `GET /api/monitors/{id}/runs`, `POST /api/monitors/{id}/test-notification` |
+| Accounts | `POST /api/auth/register`, `/login`, `/logout`, `GET /api/auth/me`, `PATCH` and `DELETE /api/account`, `POST /api/account/password`, API keys under `/api/account/api-keys`, `GET /api/account/usage` |
+| System | `GET /api/system/health` (no sign-in needed) |
 
-## Safety model
+The full, interactive reference is at `/docs`.
 
-Scrapable fetches arbitrary URLs on behalf of users, so the backend treats every URL as untrusted:
+## Configuration
 
-- **Network guard (SSRF):** targets, every redirect hop, robots.txt and every sub-request made by the page
-  must resolve only to public IP addresses. Loopback, private, link-local, CGNAT and metadata addresses
-  are refused. The guard fetches requests itself with redirects disabled so redirect chains cannot slip
-  past it. Images, media and fonts are never downloaded. For local testing only, set
-  `SCRAPABLE_ALLOW_PRIVATE_NETWORKS=true`.
-- **robots.txt (RFC 9309):** rules are evaluated for the `ScrapableBot` token. 4xx means allowed;
-  429, 5xx and network failures mean disallowed. Results are cached per origin, and `Crawl-delay` is
-  honoured between pages (capped by `SCRAPABLE_MAX_CRAWL_DELAY`).
-- **Capacity:** each worker runs at most `SCRAPABLE_MAX_CONCURRENT_JOBS` scrapes at once. There are caps
-  on queued jobs and on active jobs per client, plus a per-client rate limit on job creation.
-- **Accounts:** passwords are hashed with scrypt. Session tokens and API keys are random 256-bit
-  secrets, and only their SHA-256 is stored, so a copy of the database can't be used to sign in.
-  Cookies are HttpOnly and SameSite=Lax (and Secure with `SCRAPABLE_COOKIE_SECURE=true`).
-  Cookie-authenticated writes must send `X-Requested-With: scrapable`, which blocks cross-site
-  request forgery. Sign-in attempts are throttled, wrong-password and unknown-email errors are
-  identical (and take the same time), and a password change signs out every other session. API keys
-  can't create more keys.
-- **Quotas:** each account has a daily scrape quota (monitor checks and recipe tests don't count)
-  and caps on recipes and monitors. Rate limits and concurrent-scrape limits apply per account.
-- **Alerts can't be aimed inward.** Webhook addresses go through the same network guard as scrape
-  targets, both when saved and when sent, and redirects aren't followed.
-- **Failing monitors back off.** You get one alert after three failed checks in a row, and the
-  monitor pauses itself after ten (`SCRAPABLE_MONITOR_MAX_FAILURES`).
-- **Recipes run no code.** A recipe is only CSS selectors and attribute names. An invalid selector is
-  reported on its dataset instead of failing the scrape.
-- **Errors:** only messages written for users are returned. Unexpected failures are logged
-  server-side and reported with a short reference id.
+Every setting is an environment variable, listed with defaults and comments in
+[`.env.example`](.env.example). The ones that matter most in production:
 
-Known limitation: the guard resolves DNS before Chromium does, so a DNS-rebinding attacker with a very
-short TTL could still race it. Running the browser behind an egress proxy that enforces the same rules
-closes this gap, and that is planned for the deployment milestone.
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection (`postgres://...` URLs are converted to the async driver) |
+| `SCRAPABLE_PUBLIC_URL` | Where people open the app; used in alert links and the GitHub callback |
+| `SCRAPABLE_COOKIE_SECURE` | `true` when served over HTTPS |
+| `SCRAPABLE_RUN_WORKER` | `false` when the worker runs as its own process |
+| `SCRAPABLE_ALLOW_REGISTRATION` | Turn sign-ups off once your account exists |
+| `SCRAPABLE_GITHUB_CLIENT_ID` / `_SECRET` | Optional "Continue with GitHub" |
+| `SCRAPABLE_SMTP_*` | Optional email alerts |
+| `SCRAPABLE_SENTRY_DSN` | Optional error tracking |
 
-See `.env.example` for every setting.
+## Project layout
+
+```
+backend/
+  app/
+    api/routes/     HTTP endpoints (scrape, results, recipes, monitors, auth, account, system)
+    db/             SQLAlchemy models and engine setup
+    repositories/   Database queries, including the job queue and monitor scheduling
+    services/       Scraper, extraction, diffing, worker, egress proxy, notifications, auth
+    worker.py       Standalone worker entry point
+  migrations/       Alembic migrations
+  tests/            pytest suite and a fixture website for browser tests
+frontend/src/
+  pages/            One file per screen
+  components/       UI building blocks
+  lib/api/          API client and generated types
+shared/openapi.json The API contract the frontend types are generated from
+scripts/            Cross-platform dev scripts used by npm
+```

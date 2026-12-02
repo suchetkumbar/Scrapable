@@ -23,7 +23,7 @@ export function RequireAuth() {
   }
   if (!user) {
     const next = `${location.pathname}${location.search}`;
-    return <Navigate to={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`} replace />;
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
   }
   return <Outlet />;
 }

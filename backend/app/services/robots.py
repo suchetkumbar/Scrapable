@@ -84,8 +84,10 @@ class RobotsChecker:
         robots_user_agent: str,
         cache_ttl_seconds: float = 600.0,
         client: httpx.AsyncClient | None = None,
+        proxy_url: str | None = None,
     ) -> None:
         self._guard = guard
+        self._proxy_url = proxy_url
         self._user_agent = user_agent
         self._robots_user_agent = robots_user_agent
         self._cache_ttl = cache_ttl_seconds
@@ -135,7 +137,7 @@ class RobotsChecker:
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=FETCH_TIMEOUT_SECONDS)
+            self._client = httpx.AsyncClient(timeout=FETCH_TIMEOUT_SECONDS, proxy=self._proxy_url)
         return self._client
 
     async def _fetch_policy(self, robots_url: str) -> RobotsPolicy:
@@ -150,6 +152,8 @@ class RobotsChecker:
                     headers={"User-Agent": self._user_agent},
                     follow_redirects=False,
                 )
+                if response.headers.get("x-scrapable-egress") == "blocked":
+                    return RobotsPolicy(robots_url=robots_url, status="unreachable_unsafe_address")
                 if response.is_redirect and response.headers.get("location"):
                     url = urljoin(url, response.headers["location"])
                     continue

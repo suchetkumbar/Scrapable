@@ -110,3 +110,9 @@ def test_merge_unions_columns_and_dedupes_rows() -> None:
     assert merged.rows == [{"a": "1"}, {"a": "2"}, {"a": "3", "b": "x"}]
     assert merged.total_rows == 4
     assert merged.errors == ["bad"]
+
+
+def test_duplicate_list_labels_are_numbered() -> None:
+    group = {"itemSelector": "ul > li", "signature": "li", "total": 1, "columns": [], "rows": []}
+    labels = [d.label for d in detected_datasets([group, {**group, "itemSelector": "ol > li"}])]
+    assert labels == ["Item list", "Item list 2"]

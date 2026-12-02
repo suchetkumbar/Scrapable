@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+import os
 import shutil
 import threading
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -9,6 +12,9 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend.app.core.config import Settings
 from backend.app.db.migrate import upgrade_to_head
@@ -90,23 +96,51 @@ async def fixture_deps() -> AsyncIterator[ScraperDeps]:
     await close_scraper_deps(deps)
 
 
+# Set SCRAPABLE_TEST_DATABASE_URL=postgresql+asyncpg://user@host:port/postgres to run on Postgres.
+POSTGRES_URL = os.environ.get("SCRAPABLE_TEST_DATABASE_URL", "")
+
+
 @pytest.fixture(scope="session")
-def migrated_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def migrated_template(tmp_path_factory: pytest.TempPathFactory) -> str:
     """Run every migration once per test session; each test gets a copy of the result."""
+    if POSTGRES_URL:
+        asyncio.run(
+            _pg_admin(["DROP DATABASE IF EXISTS scrapable_template", "CREATE DATABASE scrapable_template"])
+        )
+        upgrade_to_head(_pg_url("scrapable_template"))
+        return "scrapable_template"
     path = tmp_path_factory.mktemp("template") / "template.db"
     upgrade_to_head(f"sqlite+aiosqlite:///{path.as_posix()}")
-    return path
+    return str(path)
 
 
 @pytest.fixture
-def db_url(tmp_path: Path, migrated_template: Path) -> str:
-    """A fresh SQLite database at the latest migration."""
+def db_url(tmp_path: Path, migrated_template: str) -> Iterator[str]:
+    """A fresh database at the latest migration."""
+    if POSTGRES_URL:
+        name = f"test_{uuid.uuid4().hex[:12]}"
+        asyncio.run(_pg_admin([f"CREATE DATABASE {name} TEMPLATE {migrated_template}"]))
+        yield _pg_url(name)
+        asyncio.run(_pg_admin([f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"]))
+        return
     target = tmp_path / "test.db"
     for suffix in ("", "-wal", "-shm"):
         source = Path(f"{migrated_template}{suffix}")
         if source.exists():
             shutil.copyfile(source, Path(f"{target}{suffix}"))
-    return f"sqlite+aiosqlite:///{target.as_posix()}"
+    yield f"sqlite+aiosqlite:///{target.as_posix()}"
+
+
+def _pg_url(database: str) -> str:
+    return str(make_url(POSTGRES_URL).set(database=database).render_as_string(hide_password=False))
+
+
+async def _pg_admin(statements: list[str]) -> None:
+    engine = create_async_engine(POSTGRES_URL, isolation_level="AUTOCOMMIT")
+    async with engine.connect() as connection:
+        for statement in statements:
+            await connection.execute(text(statement))
+    await engine.dispose()
 
 
 @pytest.fixture
@@ -115,6 +149,7 @@ def settings(db_url: str) -> Settings:
         database_url=db_url,
         auto_migrate=False,
         run_worker=False,
+        database_pool=not POSTGRES_URL,
         max_concurrent_jobs=2,
         job_lease_seconds=30,
     )

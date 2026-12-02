@@ -71,7 +71,7 @@ def get_executable_suffixes(browser_name: str) -> list[Path]:
             ]
         if system_name == "Darwin":
             return [Path("chrome-mac") / "Chromium.app" / "Contents" / "MacOS" / "Chromium"]
-        return [Path("chrome-linux") / "chrome"]
+        return [Path("chrome-linux64") / "chrome", Path("chrome-linux") / "chrome"]
 
     if browser_name == "firefox":
         if system_name == "Windows":

@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
@@ -26,9 +27,17 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Scrapable API"
-    app_version: str = "0.7.0"
+    app_version: str = "1.0.0"
     api_prefix: str = "/api"
+    environment: str = Field(default="development", alias="SCRAPABLE_ENVIRONMENT")
     log_level: str = Field(default="INFO", alias="SCRAPABLE_LOG_LEVEL")
+    log_format: Literal["text", "json"] = Field(default="text", alias="SCRAPABLE_LOG_FORMAT")
+    sentry_dsn: SecretStr | None = Field(default=None, alias="SCRAPABLE_SENTRY_DSN")
+    sentry_traces_sample_rate: float = Field(
+        default=0.0, ge=0, le=1, alias="SCRAPABLE_SENTRY_TRACES_SAMPLE_RATE"
+    )
+    # Directory with the built frontend (frontend/dist). When set, the API also serves the app.
+    static_dir: str | None = Field(default=None, alias="SCRAPABLE_STATIC_DIR")
     backend_host: str = Field(default="127.0.0.1", alias="SCRAPABLE_BACKEND_HOST")
     backend_port: int = Field(default=8000, alias="SCRAPABLE_BACKEND_PORT")
     allowed_origins_raw: str = Field(
@@ -42,9 +51,12 @@ class Settings(BaseSettings):
 
     database_url: str = Field(
         default=f"sqlite+aiosqlite:///{(ROOT_DIR / 'backend' / 'data' / 'scrapable.db').as_posix()}",
-        alias="SCRAPABLE_DATABASE_URL",
+        # Hosting platforms (Fly, Render, Heroku) set DATABASE_URL, so that works too.
+        validation_alias=AliasChoices("SCRAPABLE_DATABASE_URL", "DATABASE_URL", "database_url"),
     )
     auto_migrate: bool = Field(default=True, alias="SCRAPABLE_AUTO_MIGRATE")
+    # Pooling is right for servers; tests that run several event loops against one app turn it off.
+    database_pool: bool = Field(default=True, alias="SCRAPABLE_DATABASE_POOL")
     # Run the scrape worker inside the API process. Disable when running workers separately.
     run_worker: bool = Field(default=True, alias="SCRAPABLE_RUN_WORKER")
 
@@ -84,6 +96,10 @@ class Settings(BaseSettings):
     smtp_from: str = Field(default="Scrapable <scrapable@localhost>", alias="SCRAPABLE_SMTP_FROM")
     smtp_starttls: bool = Field(default=True, alias="SCRAPABLE_SMTP_STARTTLS")
 
+    # Route all outbound scraping traffic through a local proxy that connects only to public IPs,
+    # closing the DNS-rebinding gap between checking a hostname and connecting to it.
+    egress_proxy: bool = Field(default=True, alias="SCRAPABLE_EGRESS_PROXY")
+
     # Network safety. Only enable private networks for local development and tests.
     allow_private_networks: bool = Field(
         default=False,
@@ -107,6 +123,11 @@ class Settings(BaseSettings):
     job_max_attempts: int = Field(default=3, ge=1, alias="SCRAPABLE_JOB_MAX_ATTEMPTS")
     browser_recycle_after: int = Field(default=200, ge=1, alias="SCRAPABLE_BROWSER_RECYCLE_AFTER")
 
+    @field_validator("database_url")
+    @classmethod
+    def _async_driver(cls, value: str) -> str:
+        return normalise_database_url(value)
+
     @property
     def allowed_origins(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins_raw.split(",") if origin.strip()]
@@ -115,3 +136,17 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def normalise_database_url(url: str) -> str:
+    """Accept the plain postgres:// URLs hosting providers hand out, and use the async driver.
+
+    asyncpg spells TLS options differently from libpq, so ``sslmode`` becomes ``ssl``.
+    """
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            url = "postgresql+asyncpg://" + url[len(prefix) :]
+            break
+    if url.startswith("postgresql+asyncpg://") and "sslmode=" in url:
+        url = url.replace("sslmode=", "ssl=")
+    return url

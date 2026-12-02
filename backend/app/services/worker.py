@@ -32,6 +32,7 @@ from backend.app.repositories import jobs as job_repo
 from backend.app.repositories import monitors as monitor_repo
 from backend.app.schemas.scrape import ScrapeRequest, ScrapeResponse
 from backend.app.services.browser_pool import BrowserPool
+from backend.app.services.egress_proxy import EgressProxy
 from backend.app.services.errors import ScrapeCancelledError, ScraperError
 from backend.app.services.notifications import Notifier
 from backend.app.services.robots import RobotsChecker
@@ -48,11 +49,14 @@ MAINTENANCE_INTERVAL_SECONDS = 15.0
 PREVIEW_RETENTION = timedelta(days=1)
 
 
-def build_scraper_deps(settings: Settings) -> ScraperDeps:
+def build_scraper_deps(settings: Settings, egress: EgressProxy | None = None) -> ScraperDeps:
     """Create scraper collaborators. Must run inside the worker's event loop."""
     guard = UrlGuard(allow_private=settings.allow_private_networks)
+    proxy_url = egress.url if egress is not None else None
     return ScraperDeps(
-        browsers=BrowserPool(settings.playwright_browser, recycle_after=settings.browser_recycle_after),
+        browsers=BrowserPool(
+            settings.playwright_browser, recycle_after=settings.browser_recycle_after, proxy_url=proxy_url
+        ),
         user_agent=settings.user_agent,
         guard=guard,
         robots=RobotsChecker(
@@ -60,8 +64,10 @@ def build_scraper_deps(settings: Settings) -> ScraperDeps:
             user_agent=settings.user_agent,
             robots_user_agent=settings.robots_user_agent,
             cache_ttl_seconds=settings.robots_cache_ttl_seconds,
+            proxy_url=proxy_url,
         ),
         max_crawl_delay_seconds=settings.max_crawl_delay_seconds,
+        egress=egress,
     )
 
 
@@ -88,10 +94,15 @@ class ScrapeWorker:
         self.settings = settings
         self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:6]}"
         self._scrape_fn = scrape_fn
-        self._deps_factory = deps_factory or (lambda: build_scraper_deps(settings))
+        self._deps_factory = deps_factory or (lambda: build_scraper_deps(settings, self._egress))
+        self._egress: EgressProxy | None = None
         self._on_change = on_change
         self._notifier_factory = notifier_factory or (
-            lambda: Notifier(settings, UrlGuard(allow_private=settings.allow_private_networks))
+            lambda: Notifier(
+                settings,
+                UrlGuard(allow_private=settings.allow_private_networks),
+                proxy_url=self._egress.url if self._egress else None,
+            )
         )
         self._notifier: Notifier | None = None
         self._slots = settings.max_concurrent_jobs
@@ -154,7 +165,10 @@ class ScrapeWorker:
         self._stop = stop or asyncio.Event()
         self._wake = asyncio.Event()
         self._maintenance_now = asyncio.Event()
-        self._db = Database(self.settings.database_url)
+        self._db = Database(self.settings.database_url, pooled=self.settings.database_pool)
+        if self.settings.egress_proxy:
+            self._egress = EgressProxy(allow_private=self.settings.allow_private_networks)
+            await self._egress.start()
         deps = self._deps_factory()
         self._notifier = self._notifier_factory()
         self._ready.set()
@@ -185,6 +199,9 @@ class ScrapeWorker:
                 await close_scraper_deps(deps)
             with contextlib.suppress(Exception):
                 await self._notifier.aclose()
+            if self._egress is not None:
+                with contextlib.suppress(Exception):
+                    await self._egress.close()
             await self._db.dispose()
             logger.info("Scrape worker %s stopped", self.worker_id)
 
